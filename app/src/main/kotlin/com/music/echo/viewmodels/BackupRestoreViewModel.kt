@@ -20,6 +20,7 @@ import echo.music.iad1tya.extensions.zipOutputStream
 import echo.music.iad1tya.playback.MusicService
 import echo.music.iad1tya.playback.MusicService.Companion.PERSISTENT_QUEUE_FILE
 import echo.music.iad1tya.utils.reportException
+import echo.music.iad1tya.yandeximport.YandexImportRepository
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.util.zip.ZipEntry
@@ -47,6 +48,7 @@ class BackupRestoreViewModel
 @Inject
 constructor(
   val database: MusicDatabase,
+  private val yandexImportRepository: YandexImportRepository,
 ) : ViewModel() {
 
   suspend fun backup(context: Context, uri: Uri) =
@@ -420,6 +422,26 @@ constructor(
 
       songs
     }
+
+  suspend fun importFromYandexUrl(
+    context: Context,
+    url: String,
+    onProgress: (Int, Int) -> Unit,
+  ) {
+    val success = yandexImportRepository.importFromUrl(url, onProgress)
+    withContext(Dispatchers.Main) {
+      if (success) {
+        Toast.makeText(context, "Yandex Music import complete", Toast.LENGTH_SHORT).show()
+      } else {
+        Toast.makeText(
+            context,
+            "Failed to import from Yandex Music. Invalid URL or network error.",
+            Toast.LENGTH_SHORT,
+          )
+          .show()
+      }
+    }
+  }
 
   companion object {
     const val SETTINGS_FILENAME = "settings.preferences_pb"

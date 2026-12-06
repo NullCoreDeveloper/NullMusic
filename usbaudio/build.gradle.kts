@@ -5,7 +5,7 @@ plugins {
 android {
   namespace = "echo.music.usbaudio"
   compileSdk = 37
-  ndkVersion = "28.2.13676358"
+  ndkVersion = "27.2.12479018"
 
   defaultConfig {
     minSdk = 26

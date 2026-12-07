@@ -1085,6 +1085,7 @@ private fun OnlinePlaylistHeader(
               YouTubePlaylistMenu(
                 playlist = playlist,
                 songs = songs,
+                loadAllSongs = viewModel::loadAllSongs,
                 coroutineScope = coroutineScope,
                 onDismiss = menuState::dismiss,
               )

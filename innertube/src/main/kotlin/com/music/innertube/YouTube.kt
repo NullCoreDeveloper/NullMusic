@@ -938,7 +938,9 @@ object YouTube {
             items = items,
             continuation =
               if (items.isEmpty()) null
-              else musicPlaylistShelfContinuation.continuations?.getContinuation(),
+              else
+                musicPlaylistShelfContinuation.contents.getContinuation()
+                  ?: musicPlaylistShelfContinuation.continuations?.getContinuation(),
           )
         }
         else -> {
@@ -960,9 +962,10 @@ object YouTube {
     }
 
   suspend fun playlist(playlistId: String): Result<PlaylistPage> = runCatching {
+    val normalizedPlaylistId = playlistId.removePrefix("VL")
     val response =
       innerTube
-        .browse(client = WEB_REMIX, browseId = "VL$playlistId", setLogin = true)
+        .browse(client = WEB_REMIX, browseId = "VL$normalizedPlaylistId", setLogin = true)
         .body<BrowseResponse>()
     val base =
       response.contents
@@ -1219,8 +1222,16 @@ object YouTube {
         else {
           response.continuationContents
             ?.musicPlaylistShelfContinuation
-            ?.continuations
+            ?.contents
             ?.getContinuation()
+            ?: response.continuationContents
+              ?.musicPlaylistShelfContinuation
+              ?.continuations
+              ?.getContinuation()
+            ?: response.continuationContents
+              ?.musicShelfContinuation
+              ?.contents
+              ?.getContinuation()
             ?: response.continuationContents
               ?.musicShelfContinuation
               ?.continuations

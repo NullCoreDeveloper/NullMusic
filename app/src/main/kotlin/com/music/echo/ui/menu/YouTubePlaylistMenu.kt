@@ -97,6 +97,7 @@ import kotlinx.coroutines.withContext
 fun YouTubePlaylistMenu(
   playlist: PlaylistItem,
   songs: List<SongItem> = emptyList(),
+  loadAllSongs: (suspend () -> List<SongItem>)? = null,
   coroutineScope: CoroutineScope,
   onDismiss: () -> Unit,
   selectAction: () -> Unit = {},
@@ -173,13 +174,18 @@ fun YouTubePlaylistMenu(
 
   val notAddedList by remember { mutableStateOf(mutableListOf<MediaMetadata>()) }
 
+  suspend fun resolvePlaylistSongs(): List<SongItem> =
+    withContext(Dispatchers.IO) {
+      loadAllSongs?.invoke()
+        ?: songs.ifEmpty {
+          YouTube.playlist(playlist.id).completed().getOrNull()?.songs.orEmpty()
+        }
+    }
+
   AddToPlaylistDialog(
     isVisible = showChoosePlaylistDialog,
     onGetSong = { targetPlaylist ->
-      val allSongs =
-        songs
-          .ifEmpty { YouTube.playlist(targetPlaylist.id).completed().getOrNull()?.songs.orEmpty() }
-          .map { it.toMediaMetadata() }
+      val allSongs = resolvePlaylistSongs().map { it.toMediaMetadata() }
       database.transaction { allSongs.forEach(::insert) }
       coroutineScope.launch(Dispatchers.IO) {
         targetPlaylist.playlist.browseId?.let { playlistId ->
@@ -218,10 +224,7 @@ fun YouTubePlaylistMenu(
                     .toggleLike()
                 insert(playlistEntity)
                 coroutineScope.launch(Dispatchers.IO) {
-                  songs
-                    .ifEmpty {
-                      YouTube.playlist(playlist.id).completed().getOrNull()?.songs.orEmpty()
-                    }
+                  resolvePlaylistSongs()
                     .map { it.toMediaMetadata() }
                     .onEach(::insert)
                     .mapIndexed { index, song ->
@@ -316,10 +319,7 @@ fun YouTubePlaylistMenu(
   ImportPlaylistDialog(
     isVisible = showImportPlaylistDialog,
     onGetSong = {
-      val allSongs =
-        songs
-          .ifEmpty { YouTube.playlist(playlist.id).completed().getOrNull()?.songs.orEmpty() }
-          .map { it.toMediaMetadata() }
+      val allSongs = resolvePlaylistSongs().map { it.toMediaMetadata() }
       database.transaction { allSongs.forEach(::insert) }
       allSongs.map { it.id }
     },
@@ -474,19 +474,13 @@ fun YouTubePlaylistMenu(
                 },
                 onClick = {
                   coroutineScope.launch {
-                    songs
-                      .ifEmpty {
-                        withContext(Dispatchers.IO) {
-                          YouTube.playlist(playlist.id).completed().getOrNull()?.songs.orEmpty()
-                        }
-                      }
-                      .let { songs ->
-                        playerConnection.playNext(
-                          songs.map {
-                            it.copy(thumbnail = it.thumbnail.resize(1200, 1200)).toMediaItem()
-                          },
-                        )
-                      }
+                    resolvePlaylistSongs().let { resolvedSongs ->
+                      playerConnection.playNext(
+                        resolvedSongs.map {
+                          it.copy(thumbnail = it.thumbnail.resize(1200, 1200)).toMediaItem()
+                        },
+                      )
+                    }
                   }
                   onDismiss()
                 },
@@ -504,13 +498,9 @@ fun YouTubePlaylistMenu(
                 },
                 onClick = {
                   coroutineScope.launch {
-                    songs
-                      .ifEmpty {
-                        withContext(Dispatchers.IO) {
-                          YouTube.playlist(playlist.id).completed().getOrNull()?.songs.orEmpty()
-                        }
-                      }
-                      .let { songs -> playerConnection.addToQueue(songs.map { it.toMediaItem() }) }
+                    resolvePlaylistSongs().let { resolvedSongs ->
+                      playerConnection.addToQueue(resolvedSongs.map { it.toMediaItem() })
+                    }
                   }
                   onDismiss()
                 },

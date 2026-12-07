@@ -1,5 +1,6 @@
 package echo.music.iad1tya.ui.screens.settings
 
+import android.widget.Toast
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -24,6 +25,7 @@ import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -38,9 +40,11 @@ import echo.music.iad1tya.R
 import echo.music.iad1tya.api.AimlApiPreset
 import echo.music.iad1tya.api.DeepLService
 import echo.music.iad1tya.api.OpenRouterService
+import echo.music.iad1tya.constants.AiModelProviderKey
 import echo.music.iad1tya.constants.AiProviderKey
 import echo.music.iad1tya.constants.AiRecommendationsKey
 import echo.music.iad1tya.constants.AutoTranslateKey
+import echo.music.iad1tya.constants.CustomAiModelsKey
 import echo.music.iad1tya.constants.DeeplApiKey
 import echo.music.iad1tya.constants.DeeplFormalityKey
 import echo.music.iad1tya.constants.LanguageCodeToName
@@ -49,11 +53,16 @@ import echo.music.iad1tya.constants.OpenRouterBaseUrlKey
 import echo.music.iad1tya.constants.OpenRouterModelKey
 import echo.music.iad1tya.constants.TranslateLanguageKey
 import echo.music.iad1tya.constants.TranslateModeKey
+import echo.music.iad1tya.constants.TranslationDisplayMode
+import echo.music.iad1tya.constants.TranslationDisplayModeKey
+import echo.music.iad1tya.constants.defaultTranslateLanguage
+import echo.music.iad1tya.constants.displayLabel
 import echo.music.iad1tya.lyrics.LyricsTranslationHelper
 import echo.music.iad1tya.ui.component.EnumDialog
 import echo.music.iad1tya.ui.component.Material3SettingsGroup
 import echo.music.iad1tya.ui.component.Material3SettingsItem
 import echo.music.iad1tya.ui.component.TextFieldDialog
+import echo.music.iad1tya.utils.rememberEnumPreference
 import echo.music.iad1tya.utils.rememberPreference
 import kotlinx.coroutines.launch
 
@@ -72,8 +81,12 @@ fun AiSettings(
   var openRouterBaseUrl by
     rememberPreference(OpenRouterBaseUrlKey, "https://openrouter.ai/api/v1/chat/completions")
   var openRouterModel by rememberPreference(OpenRouterModelKey, "openrouter/free")
-  var translateLanguage by rememberPreference(TranslateLanguageKey, "en")
+  var customAiModels by rememberPreference(CustomAiModelsKey, "")
+  var aiModelProvider by rememberPreference(AiModelProviderKey, "")
+  var translateLanguage by rememberPreference(TranslateLanguageKey, defaultTranslateLanguage())
   var translateMode by rememberPreference(TranslateModeKey, "Literal")
+  var translationDisplayMode by
+    rememberEnumPreference(TranslationDisplayModeKey, TranslationDisplayMode.DUAL_TRANSLATED_FIRST)
   var autoTranslate by rememberPreference(AutoTranslateKey, false)
   var aiRecommendations by rememberPreference(AiRecommendationsKey, false)
   var createFromTasteDaily by
@@ -207,6 +220,23 @@ fun AiSettings(
     )
 
   val commonModels = modelsByProvider[aiProvider] ?: listOf()
+  val savedCustomModels =
+    remember(customAiModels) {
+      customAiModels.split("\n", ",").map { it.trim() }.filter { it.isNotBlank() }.distinct()
+    }
+  var fetchedModels by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
+  var isFetchingModels by rememberSaveable { mutableStateOf(false) }
+  val availableModels =
+    remember(commonModels, savedCustomModels, fetchedModels) {
+      (commonModels + savedCustomModels + fetchedModels).distinct()
+    }
+  val resolvedBaseUrl =
+    if (aiProvider == "Custom") {
+      openRouterBaseUrl.ifBlank { "https://openrouter.ai/api/v1/chat/completions" }
+    } else {
+      aiProviders[aiProvider]?.ifBlank { "https://openrouter.ai/api/v1/chat/completions" }
+        ?: "https://openrouter.ai/api/v1/chat/completions"
+    }
 
   var showProviderDialog by rememberSaveable { mutableStateOf(false) }
   var showProviderHelpDialog by rememberSaveable { mutableStateOf(false) }
@@ -218,12 +248,14 @@ fun AiSettings(
   var showLogsDialog by rememberSaveable { mutableStateOf(false) }
 
   var showLanguageDialog by rememberSaveable { mutableStateOf(false) }
+  var showTranslationDisplayDialog by rememberSaveable { mutableStateOf(false) }
   var showApiKeyDialog by rememberSaveable { mutableStateOf(false) }
   var showDeeplApiKeyDialog by rememberSaveable { mutableStateOf(false) }
   var showDeeplFormalityDialog by rememberSaveable { mutableStateOf(false) }
   var showBaseUrlDialog by rememberSaveable { mutableStateOf(false) }
   var showModelDialog by rememberSaveable { mutableStateOf(false) }
   var showCustomModelInput by rememberSaveable { mutableStateOf(false) }
+  var showModelProviderDialog by rememberSaveable { mutableStateOf(false) }
 
   if (showProviderHelpDialog) {
     AlertDialog(
@@ -292,12 +324,17 @@ fun AiSettings(
       onDismiss = { showProviderDialog = false },
       onSelect = {
         aiProvider = it
+        fetchedModels = emptyList()
         if (it != "Custom" && it != "DeepL") {
           openRouterBaseUrl = aiProviders[it] ?: ""
         }
 
         val modelsForProvider = modelsByProvider[it] ?: listOf()
-        if (it != "Custom") {
+        if (it == "Custom") {
+          if (openRouterModel.isBlank() && savedCustomModels.isNotEmpty()) {
+            openRouterModel = savedCustomModels.first()
+          }
+        } else {
           openRouterModel =
             if (modelsForProvider.isNotEmpty()) {
               modelsForProvider[0]
@@ -345,6 +382,20 @@ fun AiSettings(
       current = translateLanguage,
       values = LanguageCodeToName.keys.sortedBy { LanguageCodeToName[it] },
       valueText = { LanguageCodeToName[it] ?: it },
+    )
+  }
+
+  if (showTranslationDisplayDialog) {
+    EnumDialog(
+      onDismiss = { showTranslationDisplayDialog = false },
+      onSelect = {
+        translationDisplayMode = it
+        showTranslationDisplayDialog = false
+      },
+      title = stringResource(R.string.ai_translation_mode),
+      current = translationDisplayMode,
+      values = TranslationDisplayMode.entries,
+      valueText = { it.displayLabel() },
     )
   }
 
@@ -464,18 +515,58 @@ fun AiSettings(
     EnumDialog(
       onDismiss = { showModelDialog = false },
       onSelect = {
-        if (it == "custom_input") {
-          showCustomModelInput = true
-          showModelDialog = false
-        } else {
-          openRouterModel = it
-          showModelDialog = false
+        when (it) {
+          "fetch_models" -> {
+            if (!isFetchingModels) {
+              isFetchingModels = true
+              coroutineScope.launch {
+                val res =
+                  OpenRouterService.fetchModels(
+                    baseUrl = resolvedBaseUrl,
+                    apiKey = openRouterApiKey,
+                  )
+                isFetchingModels = false
+                res
+                  .onSuccess { models ->
+                    fetchedModels = models
+                    Toast.makeText(
+                        context,
+                        "Loaded ${models.size} models",
+                        Toast.LENGTH_SHORT,
+                      )
+                      .show()
+                  }
+                  .onFailure { err ->
+                    Toast.makeText(
+                        context,
+                        err.message ?: "Failed to fetch models",
+                        Toast.LENGTH_SHORT,
+                      )
+                      .show()
+                  }
+              }
+            }
+          }
+          "custom_input" -> {
+            showCustomModelInput = true
+            showModelDialog = false
+          }
+          else -> {
+            openRouterModel = it
+            showModelDialog = false
+          }
         }
       },
       title = stringResource(R.string.ai_model),
-      current = if (openRouterModel in commonModels) openRouterModel else "custom_input",
-      values = commonModels + "custom_input",
-      valueText = { if (it == "custom_input") "Custom" else it },
+      current = if (openRouterModel in availableModels) openRouterModel else "custom_input",
+      values = availableModels + listOf("fetch_models", "custom_input"),
+      valueText = {
+        when (it) {
+          "fetch_models" -> if (isFetchingModels) "Fetching models..." else "Fetch models from API"
+          "custom_input" -> "Add / enter custom model"
+          else -> it
+        }
+      },
     )
   }
 
@@ -485,10 +576,28 @@ fun AiSettings(
       icon = { Icon(painterResource(R.drawable.discover_tune), null) },
       initialTextFieldValue = TextFieldValue(text = openRouterModel),
       onDone = {
-        openRouterModel = it
+        val trimmed = it.trim()
+        openRouterModel = trimmed
+        if (trimmed.isNotBlank() && trimmed !in commonModels && trimmed !in savedCustomModels) {
+          customAiModels = (savedCustomModels + trimmed).joinToString("\n")
+        }
         showCustomModelInput = false
       },
       onDismiss = { showCustomModelInput = false },
+    )
+  }
+
+  if (showModelProviderDialog) {
+    TextFieldDialog(
+      title = { Text("Model Provider (Routing)") },
+      icon = { Icon(painterResource(R.drawable.tune), null) },
+      placeholder = { Text("DeepInfra, Together (empty = Auto)") },
+      initialTextFieldValue = TextFieldValue(text = aiModelProvider),
+      onDone = {
+        aiModelProvider = it.trim()
+        showModelProviderDialog = false
+      },
+      onDismiss = { showModelProviderDialog = false },
     )
   }
 
@@ -645,13 +754,38 @@ fun AiSettings(
                   description = {
                     Text(openRouterModel.ifBlank { stringResource(R.string.not_set) })
                   },
-                  onClick = {
-                    if (aiProvider == "Custom" || commonModels.isEmpty()) {
-                      showCustomModelInput = true
-                    } else {
-                      showModelDialog = true
+                  onClick = { showModelDialog = true },
+                  trailingContent = {
+                    IconButton(onClick = { showCustomModelInput = true }) {
+                      Icon(
+                        painter = painterResource(R.drawable.edit),
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp),
+                      )
                     }
                   },
+                ),
+              )
+              add(
+                Material3SettingsItem(
+                  icon = painterResource(R.drawable.tune),
+                  title = { Text("Model Provider") },
+                  description = {
+                    Text(aiModelProvider.ifBlank { "Auto" })
+                  },
+                  onClick = { showModelProviderDialog = true },
+                  trailingContent =
+                    if (aiModelProvider.isNotBlank()) {
+                      {
+                        IconButton(onClick = { aiModelProvider = "" }) {
+                          Icon(
+                            painter = painterResource(R.drawable.close),
+                            contentDescription = stringResource(R.string.remove),
+                            modifier = Modifier.size(20.dp),
+                          )
+                        }
+                      }
+                    } else null,
                 ),
               )
             }
@@ -715,21 +849,12 @@ fun AiSettings(
                           testStatusMessage = "Please enter your $aiProvider API key before testing"
                           return@launch
                         }
-                        val targetUrl =
-                          if (aiProvider == "Custom") {
-                            openRouterBaseUrl.ifBlank {
-                              "https://openrouter.ai/api/v1/chat/completions"
-                            }
-                          } else {
-                            aiProviders[aiProvider]?.ifBlank {
-                              "https://openrouter.ai/api/v1/chat/completions"
-                            } ?: "https://openrouter.ai/api/v1/chat/completions"
-                          }
                         val res =
                           OpenRouterService.testConnection(
-                            baseUrl = targetUrl,
+                            baseUrl = resolvedBaseUrl,
                             apiKey = openRouterApiKey,
                             model = openRouterModel,
+                            modelProvider = aiModelProvider,
                           )
                         isTesting = false
                         if (res.isSuccess) {
@@ -767,6 +892,24 @@ fun AiSettings(
               title = { Text(stringResource(R.string.ai_target_language)) },
               description = { Text(LanguageCodeToName[translateLanguage] ?: translateLanguage) },
               onClick = { showLanguageDialog = true },
+            ),
+          )
+          add(
+            Material3SettingsItem(
+              icon = painterResource(R.drawable.lyrics),
+              title = { Text("Приоритет отображения перевода") },
+              description = { Text(translationDisplayMode.displayLabel()) },
+              onClick = { showTranslationDisplayDialog = true },
+            ),
+          )
+          add(
+            Material3SettingsItem(
+              icon = painterResource(R.drawable.translate),
+              title = { Text(stringResource(R.string.lyrics_translation_menu)) },
+              trailingContent = {
+                Switch(checked = autoTranslate, onCheckedChange = { autoTranslate = it })
+              },
+              onClick = { autoTranslate = !autoTranslate },
             ),
           )
         },

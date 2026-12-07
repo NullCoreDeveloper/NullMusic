@@ -107,6 +107,7 @@ import echo.music.iad1tya.LocalDatabase
 import echo.music.iad1tya.LocalListenTogetherManager
 import echo.music.iad1tya.LocalPlayerConnection
 import echo.music.iad1tya.R
+import echo.music.iad1tya.constants.AiModelProviderKey
 import echo.music.iad1tya.constants.AiProviderKey
 import echo.music.iad1tya.constants.AutoTranslateKey
 import echo.music.iad1tya.constants.DarkModeKey
@@ -142,6 +143,7 @@ import echo.music.iad1tya.constants.PlayerBackgroundStyle
 import echo.music.iad1tya.constants.PlayerBackgroundStyleKey
 import echo.music.iad1tya.constants.TranslateLanguageKey
 import echo.music.iad1tya.constants.TranslateModeKey
+import echo.music.iad1tya.constants.defaultTranslateLanguage
 import echo.music.iad1tya.db.entities.LyricsEntity.Companion.LYRICS_NOT_FOUND
 import echo.music.iad1tya.lyrics.LyricsEntry
 import echo.music.iad1tya.lyrics.LyricsTranslationHelper
@@ -229,7 +231,8 @@ fun Lyrics(
   val openRouterBaseUrl by
     rememberPreference(OpenRouterBaseUrlKey, "https://openrouter.ai/api/v1/chat/completions")
   val openRouterModel by rememberPreference(OpenRouterModelKey, "openrouter/free")
-  val translateLanguage by rememberPreference(TranslateLanguageKey, "en")
+  val aiModelProvider by rememberPreference(AiModelProviderKey, "")
+  val translateLanguage by rememberPreference(TranslateLanguageKey, defaultTranslateLanguage())
   val translateMode by rememberPreference(TranslateModeKey, "Literal")
   val autoTranslate by rememberPreference(AutoTranslateKey, false)
   val deeplFormality by rememberPreference(DeeplFormalityKey, "default")
@@ -465,10 +468,19 @@ fun Lyrics(
 
       kotlinx.coroutines.delay(100)
 
-      val effectiveApiKey = if (aiProvider == "DeepL") deeplApiKey else openRouterApiKey
+      val isAiReady =
+        echo.music.iad1tya.api.OpenRouterService.isProviderConfigured(
+          provider = aiProvider,
+          openRouterApiKey = openRouterApiKey,
+          deeplApiKey = deeplApiKey,
+        )
+      val fullText = lines.filter { it.text.isNotBlank() }.joinToString("\n") { it.text }
+      val alreadyInTargetLanguage =
+        LyricsTranslationHelper.isTextAlreadyInTargetLanguage(fullText, translateLanguage)
       if (
         autoTranslate &&
-          effectiveApiKey.isNotBlank() &&
+          isAiReady &&
+          !alreadyInTargetLanguage &&
           !LyricsTranslationHelper.hasTranslations(lyricsEntity) &&
           LyricsTranslationHelper.status.value !is
             LyricsTranslationHelper.TranslationStatus.Translating &&
@@ -481,8 +493,13 @@ fun Lyrics(
 
   LaunchedEffect(showLyrics, lines.size) {
     LyricsTranslationHelper.manualTrigger.collect {
-      val effectiveApiKey = if (aiProvider == "DeepL") deeplApiKey else openRouterApiKey
-      if (showLyrics && lines.isNotEmpty() && effectiveApiKey.isNotBlank()) {
+      val isAiReady =
+        echo.music.iad1tya.api.OpenRouterService.isProviderConfigured(
+          provider = aiProvider,
+          openRouterApiKey = openRouterApiKey,
+          deeplApiKey = deeplApiKey,
+        )
+      if (showLyrics && lines.isNotEmpty() && isAiReady) {
         LyricsTranslationHelper.translateLyrics(
           lyrics = lines,
           targetLanguage = translateLanguage,
@@ -498,8 +515,9 @@ fun Lyrics(
           useStreaming = true,
           songId = currentSong?.id ?: "",
           database = database,
+          modelProvider = aiModelProvider,
         )
-      } else if (effectiveApiKey.isBlank()) {
+      } else if (!isAiReady) {
         Toast.makeText(context, context.getString(R.string.ai_api_key_required), Toast.LENGTH_SHORT)
           .show()
       }

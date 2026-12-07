@@ -49,8 +49,11 @@ import androidx.compose.ui.unit.sp
 import echo.music.iad1tya.LocalPlayerConnection
 import echo.music.iad1tya.constants.LyricsAnimationStyle
 import echo.music.iad1tya.constants.LyricsRomanizeAsMainKey
+import echo.music.iad1tya.constants.TranslationDisplayMode
+import echo.music.iad1tya.constants.TranslationDisplayModeKey
 import echo.music.iad1tya.lyrics.LyricsEntry
 import echo.music.iad1tya.ui.screens.settings.LyricsPosition
+import echo.music.iad1tya.utils.rememberEnumPreference
 import echo.music.iad1tya.utils.rememberPreference
 import kotlin.math.PI
 import kotlin.math.cos
@@ -132,15 +135,39 @@ fun MetroLyricsLine(
   modifier: Modifier = Modifier,
 ) {
   val (romanizeAsMain) = rememberPreference(LyricsRomanizeAsMainKey, false)
+  val translationDisplayMode by
+    rememberEnumPreference(TranslationDisplayModeKey, TranslationDisplayMode.DUAL_TRANSLATED_FIRST)
 
   val romanizedTextState by entry.romanizedTextFlow.collectAsState()
+  val translatedTextState by entry.translatedTextFlow.collectAsState()
   val isRomanizedAvailable = romanizedTextState != null
+  val hasLineTranslation = showTranslated && !translatedTextState.isNullOrBlank()
 
-  val mainTextRaw =
+  val originalOrRomanizedMain =
     if (showRomanized && romanizeAsMain && isRomanizedAvailable) romanizedTextState else entry.text
-  val subTextRaw =
+  val originalOrRomanizedSub =
     if (showRomanized && romanizeAsMain && isRomanizedAvailable) entry.text
     else if (showRomanized) romanizedTextState else null
+
+  val (mainTextRaw, subTextRaw, extraTranslationText) =
+    if (!hasLineTranslation) {
+      Triple(originalOrRomanizedMain, originalOrRomanizedSub, null)
+    } else {
+      when (translationDisplayMode) {
+        TranslationDisplayMode.ORIGINAL_ONLY ->
+          Triple(originalOrRomanizedMain, originalOrRomanizedSub, null)
+        TranslationDisplayMode.TRANSLATED_ONLY ->
+          Triple(translatedTextState, null, null)
+        TranslationDisplayMode.DUAL_TRANSLATED_FIRST ->
+          if (showRomanized && isRomanizedAvailable) {
+            Triple(translatedTextState, romanizedTextState, entry.text)
+          } else {
+            Triple(translatedTextState, entry.text, null)
+          }
+        TranslationDisplayMode.DUAL_ORIGINAL_FIRST ->
+          Triple(originalOrRomanizedMain, originalOrRomanizedSub, translatedTextState)
+      }
+    }
 
   val mainText =
     if (entry.isBackground) mainTextRaw?.removePrefix("(")?.removeSuffix(")") ?: ""
@@ -248,7 +275,7 @@ fun MetroLyricsLine(
       if (
         wordList != null &&
           wordList.isNotEmpty() &&
-          (!showRomanized || !romanizeAsMain || !isRomanizedAvailable || mainText == entry.text)
+          mainText == entry.text
       ) {
         wordList.mapIndexed { idx, word ->
           MetroWordTimestamp(
@@ -322,19 +349,16 @@ fun MetroLyricsLine(
       )
     }
 
-    if (showTranslated) {
-      val translatedText by entry.translatedTextFlow.collectAsState()
-      translatedText?.let { translated ->
-        Text(
-          text = translated,
-          fontSize = 16.sp,
-          color = expressiveAccent.copy(alpha = 0.8f),
-          textAlign = agentTextAlign,
-          fontWeight = FontWeight.Medium,
-          modifier = Modifier.padding(top = 4.dp).fillMaxWidth(),
-          lineHeight = (16 * lyricsLineSpacing.coerceAtMost(1.3f)).sp,
-        )
-      }
+    extraTranslationText?.let { extraText ->
+      Text(
+        text = extraText,
+        fontSize = 16.sp,
+        color = expressiveAccent.copy(alpha = 0.8f),
+        textAlign = agentTextAlign,
+        fontWeight = FontWeight.Medium,
+        modifier = Modifier.padding(top = 4.dp).fillMaxWidth(),
+        lineHeight = (16 * lyricsLineSpacing.coerceAtMost(1.3f)).sp,
+      )
     }
   }
 }

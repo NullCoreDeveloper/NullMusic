@@ -144,6 +144,34 @@ object LyricsTranslationHelper {
   fun hasTranslations(lyricsEntity: LyricsEntity?): Boolean =
     !lyricsEntity?.translatedLyrics.isNullOrBlank()
 
+  fun isTextAlreadyInTargetLanguage(text: String, targetLanguage: String): Boolean {
+    val letters = text.filter { it.isLetter() }
+    if (letters.length < 10) return false
+    val lang = targetLanguage.trim().lowercase()
+    return when (lang) {
+      "ru" -> {
+        val cyrillicCount = letters.count { it in '\u0400'..'\u04FF' }
+        val nonRussianSpecific = letters.any { it in "єіїґўқғңәөүһ" || it in "ЄІЇҐЎҚҒҢӘӨҮҺ" }
+        cyrillicCount.toFloat() / letters.length >= 0.4f && !nonRussianSpecific
+      }
+      "uk",
+      "be",
+      "bg",
+      "sr",
+      "kk",
+      "ky",
+      "mk" -> {
+        val cyrillicCount = letters.count { it in '\u0400'..'\u04FF' }
+        cyrillicCount.toFloat() / letters.length >= 0.4f
+      }
+      "en" -> {
+        val latinCount = letters.count { it in 'A'..'Z' || it in 'a'..'z' }
+        latinCount.toFloat() / letters.length >= 0.75f
+      }
+      else -> false
+    }
+  }
+
   fun clearTranslations(lyricsEntity: LyricsEntity): LyricsEntity =
     lyricsEntity.copy(
       translatedLyrics = "",
@@ -240,6 +268,7 @@ object LyricsTranslationHelper {
     useStreaming: Boolean = true,
     songId: String = "",
     database: MusicDatabase? = null,
+    modelProvider: String = "",
   ) {
     statusResetJob?.cancel()
     statusResetJob = null
@@ -253,7 +282,7 @@ object LyricsTranslationHelper {
         try {
 
           val effectiveApiKey = if (provider == "DeepL") deeplApiKey else apiKey
-          if (effectiveApiKey.isBlank()) {
+          if (effectiveApiKey.isBlank() && provider != "Custom") {
             setErrorStatus(
               scope,
               context.getString(com.music.echo.lyrics.R.string.ai_error_api_key_required),
@@ -331,6 +360,11 @@ object LyricsTranslationHelper {
             return@launch
           }
 
+          if (isTextAlreadyInTargetLanguage(fullText, targetLanguage)) {
+            _status.value = TranslationStatus.Idle
+            return@launch
+          }
+
           val fullLanguageName =
             LanguageCodeToName[targetLanguage]
               ?: try {
@@ -387,6 +421,7 @@ object LyricsTranslationHelper {
                     baseUrl = baseUrl,
                     model = model,
                     mode = mode,
+                    modelProvider = modelProvider,
                   )
                   .collect { chunk ->
                     Timber.v("Received streaming chunk: $chunk")
@@ -438,6 +473,7 @@ object LyricsTranslationHelper {
                   baseUrl = baseUrl,
                   model = model,
                   mode = mode,
+                  modelProvider = modelProvider,
                   onLog = { logMsg ->
                     val currentStatus = _status.value
                     if (currentStatus is TranslationStatus.Translating) {

@@ -23,6 +23,18 @@ object CleanerRules {
         """\s*-\s*(official|video|audio|lyrics|lyric|visualizer).*$""",
         RegexOption.IGNORE_CASE,
       ),
+      Regex(
+        """\s*\(.*?(?:официальное\s+музыкальное\s+видео|официальное\s+видео|официальное\s+аудио|официальный\s+клип|премьера\s+клипа|премьера\s+трека|текст\s+песни|лирик\s+видео|слова\s+песни).*?\)""",
+        RegexOption.IGNORE_CASE,
+      ),
+      Regex(
+        """\s*\[.*?(?:официальное\s+музыкальное\s+видео|официальное\s+видео|официальное\s+аудио|официальный\s+клип|премьера\s+клипа|премьера\s+трека|текст\s+песни|лирик\s+видео|слова\s+песни).*?\]""",
+        RegexOption.IGNORE_CASE,
+      ),
+      Regex(
+        """\s*[-—]\s*(?:премьера\s+клипа|премьера\s+трека|официальное\s+видео|официальное\s+аудио|текст\s+песни).*$""",
+        RegexOption.IGNORE_CASE,
+      ),
     )
 
   val FEATURING_PATTERNS =
@@ -32,6 +44,9 @@ object CleanerRules {
       Regex("""\s*\[feat\.?\s+([^\[\]]+)\]""", RegexOption.IGNORE_CASE),
       Regex("""\s*\[ft\.?\s+([^\[\]]+)\]""", RegexOption.IGNORE_CASE),
       Regex("""\s*\b(?:feat\.?|ft\.?|featuring)\s+([^()\[\]\-|]+)""", RegexOption.IGNORE_CASE),
+      Regex("""\s*\(при\s+уч\.?\s+([^()]+)\)""", RegexOption.IGNORE_CASE),
+      Regex("""\s*\[при\s+уч\.?\s+([^\[\]]+)\]""", RegexOption.IGNORE_CASE),
+      Regex("""\s+(?:при\s+уч\.?)\s+([^()\[\]\-|]+)""", RegexOption.IGNORE_CASE),
     )
 
   val VERSION_PATTERNS =
@@ -78,6 +93,8 @@ object CleanerRules {
       " ft. ",
       " ft ",
       " featuring ",
+      " при уч. ",
+      " при уч ",
       " and ",
       " x ",
       " X ",

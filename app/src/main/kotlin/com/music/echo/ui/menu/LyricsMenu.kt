@@ -65,17 +65,23 @@ import echo.music.iad1tya.constants.OpenRouterBaseUrlKey
 import echo.music.iad1tya.constants.OpenRouterModelKey
 import echo.music.iad1tya.constants.TranslateLanguageKey
 import echo.music.iad1tya.constants.TranslateModeKey
+import echo.music.iad1tya.constants.TranslationDisplayMode
+import echo.music.iad1tya.constants.TranslationDisplayModeKey
+import echo.music.iad1tya.constants.defaultTranslateLanguage
+import echo.music.iad1tya.constants.displayLabel
 import echo.music.iad1tya.db.entities.LyricsEntity
 import echo.music.iad1tya.db.entities.SongEntity
 import echo.music.iad1tya.lyrics.LyricsTranslationHelper
 import echo.music.iad1tya.models.MediaMetadata
 import echo.music.iad1tya.ui.component.DefaultDialog
+import echo.music.iad1tya.ui.component.EnumDialog
 import echo.music.iad1tya.ui.component.ListDialog
 import echo.music.iad1tya.ui.component.Material3MenuGroup
 import echo.music.iad1tya.ui.component.Material3MenuItemData
 import echo.music.iad1tya.ui.component.NewAction
 import echo.music.iad1tya.ui.component.NewActionGrid
 import echo.music.iad1tya.ui.component.TextFieldDialog
+import echo.music.iad1tya.utils.rememberEnumPreference
 import echo.music.iad1tya.utils.rememberPreference
 import echo.music.iad1tya.viewmodels.LyricsMenuViewModel
 
@@ -95,8 +101,10 @@ fun LyricsMenu(
   val openRouterApiKey by rememberPreference(OpenRouterApiKey, "")
   val deeplApiKey by rememberPreference(DeeplApiKey, "")
   val aiProvider by rememberPreference(AiProviderKey, "OpenRouter")
-  val translateLanguage by rememberPreference(TranslateLanguageKey, "en")
+  val translateLanguage by rememberPreference(TranslateLanguageKey, defaultTranslateLanguage())
   val translateMode by rememberPreference(TranslateModeKey, "Literal")
+  var translationDisplayMode by
+    rememberEnumPreference(TranslationDisplayModeKey, TranslationDisplayMode.DUAL_TRANSLATED_FIRST)
   var autoTranslate by rememberPreference(AutoTranslateKey, false)
   val openRouterBaseUrl by
     rememberPreference(OpenRouterBaseUrlKey, "https://openrouter.ai/api/v1/chat/completions")
@@ -104,9 +112,29 @@ fun LyricsMenu(
   val deeplFormality by rememberPreference(DeeplFormalityKey, "default")
 
   val hasApiKey =
-    if (aiProvider == "DeepL") deeplApiKey.isNotBlank() else openRouterApiKey.isNotBlank()
+    echo.music.iad1tya.api.OpenRouterService.isProviderConfigured(
+      provider = aiProvider,
+      openRouterApiKey = openRouterApiKey,
+      deeplApiKey = deeplApiKey,
+    )
 
   val hasTranslations by LyricsTranslationHelper.hasActiveTranslations.collectAsState()
+
+  var showTranslationDisplayDialog by rememberSaveable { mutableStateOf(false) }
+
+  if (showTranslationDisplayDialog) {
+    EnumDialog(
+      onDismiss = { showTranslationDisplayDialog = false },
+      onSelect = {
+        translationDisplayMode = it
+        showTranslationDisplayDialog = false
+      },
+      title = stringResource(R.string.lyrics_translation_menu),
+      current = translationDisplayMode,
+      values = TranslationDisplayMode.entries,
+      valueText = { it.displayLabel() },
+    )
+  }
 
   var showEditDialog by rememberSaveable { mutableStateOf(false) }
 
@@ -447,6 +475,20 @@ fun LyricsMenu(
                   },
                 ),
               )
+              if (hasTranslations || autoTranslate) {
+                add(
+                  Material3MenuItemData(
+                    title = { Text(translationDisplayMode.displayLabel()) },
+                    icon = {
+                      Icon(
+                        painter = painterResource(R.drawable.lyrics),
+                        contentDescription = null,
+                      )
+                    },
+                    onClick = { showTranslationDisplayDialog = true },
+                  ),
+                )
+              }
             }
 
             add(

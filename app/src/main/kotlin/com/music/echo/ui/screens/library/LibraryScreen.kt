@@ -120,6 +120,7 @@ fun LibraryScreen(navController: NavController) {
   var showFabMenu by remember { mutableStateOf(false) }
   var showImportMenu by remember { mutableStateOf(false) }
   var showYoutubeImportDialog by remember { mutableStateOf(false) }
+  var showYandexImportDialog by remember { mutableStateOf(false) }
   var showCreatePlaylistDialog by rememberSaveable { mutableStateOf(false) }
   var showCreatePlaylistOptionsDialog by rememberSaveable { mutableStateOf(false) }
   var showTasteGenerationDialog by rememberSaveable { mutableStateOf(false) }
@@ -360,8 +361,22 @@ fun LibraryScreen(navController: NavController) {
               showYoutubeImportDialog = true
             },
         )
+        androidx.compose.material3.ListItem(
+          headlineContent = { Text("Импорт из Яндекс Музыки") },
+          modifier =
+            Modifier.clickable {
+              showImportMenu = false
+              showYandexImportDialog = true
+            },
+        )
       }
     }
+  }
+
+  if (showYandexImportDialog) {
+    echo.music.iad1tya.ui.component.YandexImportDialog(
+      onDismiss = { showYandexImportDialog = false },
+    )
   }
 
   if (showYoutubeImportDialog) {

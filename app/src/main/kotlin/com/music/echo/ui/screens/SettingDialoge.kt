@@ -20,7 +20,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import coil3.compose.AsyncImage
 import com.music.innertube.utils.parseCookieString
 import echo.music.iad1tya.BuildConfig
@@ -33,11 +32,10 @@ import echo.music.iad1tya.constants.UseLoginForBrowse
 import echo.music.iad1tya.constants.YtmSyncKey
 import echo.music.iad1tya.ui.component.Material3SettingsGroup
 import echo.music.iad1tya.ui.component.Material3SettingsItem
+import echo.music.iad1tya.ui.component.YandexImportDialog
 import echo.music.iad1tya.utils.rememberEnumPreference
 import echo.music.iad1tya.utils.rememberPreference
-import echo.music.iad1tya.viewmodels.BackupRestoreViewModel
 import echo.music.iad1tya.viewmodels.HomeViewModel
-import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -62,13 +60,8 @@ fun SettingDialoge(
   val (ytmSync, onYtmSyncChange) = rememberPreference(YtmSyncKey, true)
 
   val context = LocalContext.current
-  val coroutineScope = rememberCoroutineScope()
-  val backupRestoreViewModel = hiltViewModel<BackupRestoreViewModel>()
 
   var showYandexDialog by remember { mutableStateOf(false) }
-  var isYandexImporting by remember { mutableStateOf(false) }
-  var yandexUrl by remember { mutableStateOf("") }
-  var yandexProgress by remember { mutableStateOf("") }
 
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
@@ -314,53 +307,6 @@ fun SettingDialoge(
   }
 
   if (showYandexDialog) {
-    AlertDialog(
-      onDismissRequest = { if (!isYandexImporting) showYandexDialog = false },
-      title = { Text("Import from Yandex Music") },
-      text = {
-        Column {
-          if (isYandexImporting) {
-            Text("Importing... $yandexProgress")
-          } else {
-            Text("Paste the link to your public Yandex Music playlist.")
-            Spacer(modifier = Modifier.padding(8.dp))
-            OutlinedTextField(
-              value = yandexUrl,
-              onValueChange = { yandexUrl = it },
-              label = { Text("Playlist URL") },
-              singleLine = true,
-            )
-          }
-        }
-      },
-      confirmButton = {
-        if (!isYandexImporting) {
-          TextButton(
-            onClick = {
-              if (yandexUrl.isNotBlank()) {
-                isYandexImporting = true
-                coroutineScope.launch {
-                  backupRestoreViewModel.importFromYandexUrl(context, yandexUrl) { current, total ->
-                    yandexProgress = "$current / $total"
-                  }
-                  isYandexImporting = false
-                  showYandexDialog = false
-                  yandexUrl = ""
-                }
-              }
-            },
-          ) {
-            Text("Import")
-          }
-        }
-      },
-      dismissButton = {
-        if (!isYandexImporting) {
-          TextButton(onClick = { showYandexDialog = false }) {
-            Text("Cancel")
-          }
-        }
-      },
-    )
+    YandexImportDialog(onDismiss = { showYandexDialog = false })
   }
 }

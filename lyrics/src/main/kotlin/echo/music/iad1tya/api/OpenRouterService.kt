@@ -333,7 +333,8 @@ Output MUST be a JSON array with EXACTLY $lineCount strings."""
               modelProvider = modelProvider,
             )
 
-          onLog?.invoke("Calling OpenRouter API (Attempt ${currentAttempt + 1})...")
+          val endpointHost = runCatching { java.net.URI(effectiveUrl).host }.getOrNull() ?: effectiveUrl
+          onLog?.invoke("Calling AI API ($endpointHost, Attempt ${currentAttempt + 1})...")
           val response = client.newCall(request).execute()
           val responseBody = response.body?.string() ?: ""
 

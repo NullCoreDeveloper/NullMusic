@@ -232,7 +232,7 @@ fun AiSettings(
     }
   val resolvedBaseUrl =
     if (aiProvider == "Custom") {
-      openRouterBaseUrl.ifBlank { "https://openrouter.ai/api/v1/chat/completions" }
+      openRouterBaseUrl
     } else {
       aiProviders[aiProvider]?.ifBlank { "https://openrouter.ai/api/v1/chat/completions" }
         ?: "https://openrouter.ai/api/v1/chat/completions"
@@ -593,6 +593,7 @@ fun AiSettings(
       icon = { Icon(painterResource(R.drawable.tune), null) },
       placeholder = { Text("DeepInfra, Together (empty = Auto)") },
       initialTextFieldValue = TextFieldValue(text = aiModelProvider),
+      isInputValid = { true },
       onDone = {
         aiModelProvider = it.trim()
         showModelProviderDialog = false
@@ -937,6 +938,14 @@ fun AiSettings(
           )
           add(
             Material3SettingsItem(
+              icon = painterResource(R.drawable.cached),
+              title = { Text("Обновить AI-рекомендации сейчас") },
+              description = { Text("Сгенерировать плейлист «From your taste by Echo Music»") },
+              onClick = { showRefreshDialog = true },
+            ),
+          )
+          add(
+            Material3SettingsItem(
               icon = painterResource(R.drawable.tast),
               tintIcon = false,
               iconShape = androidx.compose.foundation.shape.CircleShape,
@@ -949,6 +958,14 @@ fun AiSettings(
                 )
               },
               onClick = { createFromTasteDaily = !createFromTasteDaily },
+            ),
+          )
+          add(
+            Material3SettingsItem(
+              icon = painterResource(R.drawable.playlist_play),
+              title = { Text("Создать плейлист по вкусу сейчас") },
+              description = { Text("Запустить генерацию нового плейлиста по истории") },
+              onClick = { showTasteGenerationDialog = true },
             ),
           )
         },

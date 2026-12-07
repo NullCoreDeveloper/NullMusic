@@ -289,6 +289,10 @@ object LyricsTranslationHelper {
             )
             return@launch
           }
+          if (provider == "Custom" && baseUrl.isBlank()) {
+            setErrorStatus(scope, "Custom Base URL is not set")
+            return@launch
+          }
 
           if (lyrics.isEmpty()) {
             setErrorStatus(

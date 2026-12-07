@@ -69,6 +69,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -457,7 +458,17 @@ fun Lyrics(
     }
   }
 
-  LaunchedEffect(lines, lyricsEntity, translateLanguage, translateMode, autoTranslate) {
+  LaunchedEffect(
+    lines,
+    lyricsEntity,
+    translateLanguage,
+    translateMode,
+    autoTranslate,
+    aiProvider,
+    openRouterBaseUrl,
+    openRouterApiKey,
+    deeplApiKey,
+  ) {
     if (lines.isNotEmpty() && lyricsEntity != null) {
       LyricsTranslationHelper.loadTranslationsFromDatabase(
         lyrics = lines,
@@ -491,31 +502,45 @@ fun Lyrics(
     }
   }
 
+  val latestAiProvider by rememberUpdatedState(aiProvider)
+  val latestOpenRouterApiKey by rememberUpdatedState(openRouterApiKey)
+  val latestDeeplApiKey by rememberUpdatedState(deeplApiKey)
+  val latestOpenRouterBaseUrl by rememberUpdatedState(openRouterBaseUrl)
+  val latestOpenRouterModel by rememberUpdatedState(openRouterModel)
+  val latestAiModelProvider by rememberUpdatedState(aiModelProvider)
+  val latestTranslateLanguage by rememberUpdatedState(translateLanguage)
+  val latestTranslateMode by rememberUpdatedState(translateMode)
+  val latestDeeplFormality by rememberUpdatedState(deeplFormality)
+  val latestSongId by rememberUpdatedState(currentSong?.id ?: "")
+
   LaunchedEffect(showLyrics, lines.size) {
     LyricsTranslationHelper.manualTrigger.collect {
+      val provider = latestAiProvider
+      val apiKey = latestOpenRouterApiKey
+      val dlApiKey = latestDeeplApiKey
       val isAiReady =
         echo.music.iad1tya.api.OpenRouterService.isProviderConfigured(
-          provider = aiProvider,
-          openRouterApiKey = openRouterApiKey,
-          deeplApiKey = deeplApiKey,
+          provider = provider,
+          openRouterApiKey = apiKey,
+          deeplApiKey = dlApiKey,
         )
       if (showLyrics && lines.isNotEmpty() && isAiReady) {
         LyricsTranslationHelper.translateLyrics(
           lyrics = lines,
-          targetLanguage = translateLanguage,
-          apiKey = openRouterApiKey,
-          baseUrl = openRouterBaseUrl,
-          model = openRouterModel,
-          mode = translateMode,
+          targetLanguage = latestTranslateLanguage,
+          apiKey = apiKey,
+          baseUrl = latestOpenRouterBaseUrl,
+          model = latestOpenRouterModel,
+          mode = latestTranslateMode,
           scope = scope,
           context = context,
-          provider = aiProvider,
-          deeplApiKey = deeplApiKey,
-          deeplFormality = deeplFormality,
+          provider = provider,
+          deeplApiKey = dlApiKey,
+          deeplFormality = latestDeeplFormality,
           useStreaming = true,
-          songId = currentSong?.id ?: "",
+          songId = latestSongId,
           database = database,
-          modelProvider = aiModelProvider,
+          modelProvider = latestAiModelProvider,
         )
       } else if (!isAiReady) {
         Toast.makeText(context, context.getString(R.string.ai_api_key_required), Toast.LENGTH_SHORT)

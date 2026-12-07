@@ -139,6 +139,17 @@ object OpenRouterService {
     }
   }
 
+  /**
+   * Disables verbose reasoning tokens on aggregators (Polza.ai, OpenRouter) so thinking models
+   * do not exhaust max_tokens or timeout before emitting translated lyrics JSON.
+   */
+  fun applyReasoningSuppression(body: JSONObject, url: String) {
+    val host = runCatching { java.net.URI(url.trim()).host?.lowercase() }.getOrNull().orEmpty()
+    if (host.contains("polza.ai") || host.contains("openrouter.ai")) {
+      body.put("reasoning", JSONObject().put("effort", "none"))
+    }
+  }
+
   private fun buildModelsEndpointUrl(baseUrl: String): String {
     val trimmed = baseUrl.ifBlank { "https://openrouter.ai/api/v1/chat/completions" }.trim()
     return when {
@@ -244,6 +255,7 @@ object OpenRouterService {
           msgs.put(JSONObject().put("role", "user").put("content", user))
           put("messages", msgs)
           applyProviderRouting(this, modelProvider)
+          applyReasoningSuppression(this, url)
         }
         if (temperature != null) put("temperature", temperature)
         put("max_tokens", maxTokens)

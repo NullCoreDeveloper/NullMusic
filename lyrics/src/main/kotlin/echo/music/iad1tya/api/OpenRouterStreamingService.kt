@@ -111,6 +111,7 @@ Output MUST be a JSON array with EXACTLY $lineCount strings."""
           )
         }
 
+      val targetUrl = baseUrl.ifBlank { "https://openrouter.ai/api/v1/chat/completions" }
       val jsonBody =
         JSONObject().apply {
           if (model.isNotBlank()) {
@@ -121,11 +122,12 @@ Output MUST be a JSON array with EXACTLY $lineCount strings."""
           put("temperature", 0.3)
           put("max_tokens", (lineCount * 80).coerceIn(512, 4096))
           OpenRouterService.applyProviderRouting(this, modelProvider)
+          OpenRouterService.applyReasoningSuppression(this, targetUrl)
         }
 
       val request =
         Request.Builder()
-          .url(baseUrl.ifBlank { "https://openrouter.ai/api/v1/chat/completions" })
+          .url(targetUrl)
           .apply {
             if (apiKey.isNotBlank()) {
               addHeader("Authorization", "Bearer ${apiKey.trim()}")
@@ -195,7 +197,8 @@ Output MUST be a JSON array with EXACTLY $lineCount strings."""
                   val jsonObject = json.parseToJsonElement(data).jsonObject
                   val choices = jsonObject["choices"]?.jsonArray
                   val delta = choices?.get(0)?.jsonObject?.get("delta")?.jsonObject
-                  val content = delta?.get("content")?.jsonPrimitive?.content
+                  val content =
+                    (delta?.get("content") as? JsonPrimitive)?.takeIf { it.isString }?.content
 
                   content?.let { chunk ->
                     contentBuilder.append(chunk)

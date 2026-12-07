@@ -57,6 +57,7 @@ internal object AiChatHelper {
           put("model", model)
           put("messages", messages)
           OpenRouterService.applyProviderRouting(this, modelProvider)
+          OpenRouterService.applyReasoningSuppression(this, baseUrl)
         }
         .toString()
         .toRequestBody("application/json".toMediaType())

@@ -381,7 +381,7 @@ object LyricsTranslationHelper {
               ?: targetLanguage
 
           val result =
-            withTimeoutOrNull(45_000L) {
+            withTimeoutOrNull(90_000L) {
               if (provider == "DeepL") {
                 Timber.d("Using DeepL for translation")
                 DeepLService.translate(

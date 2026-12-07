@@ -25,6 +25,105 @@ object OpenRouterService {
     url.contains("api.anthropic.com", ignoreCase = true) &&
       url.contains("/messages", ignoreCase = true)
 
+  fun isProviderConfigured(
+    provider: String,
+    openRouterApiKey: String,
+    deeplApiKey: String,
+  ): Boolean =
+    when (provider) {
+      "DeepL" -> deeplApiKey.isNotBlank()
+      "Custom" -> true
+      else -> openRouterApiKey.isNotBlank()
+    }
+
+  fun applyProviderRouting(body: JSONObject, modelProvider: String) {
+    val providers =
+      modelProvider.split(",").map { it.trim() }.filter { it.isNotBlank() }.distinct()
+    if (providers.isNotEmpty()) {
+      body.put(
+        "provider",
+        JSONObject().apply {
+          put("order", JSONArray(providers))
+          put("allow_fallbacks", true)
+        },
+      )
+    }
+  }
+
+  private fun buildModelsEndpointUrl(baseUrl: String): String {
+    val trimmed = baseUrl.ifBlank { "https://openrouter.ai/api/v1/chat/completions" }.trim()
+    return when {
+      trimmed.endsWith("/chat/completions") ->
+        trimmed.removeSuffix("/chat/completions") + "/models"
+      trimmed.endsWith("/messages") -> trimmed.removeSuffix("/messages") + "/models"
+      trimmed.endsWith("/models") -> trimmed
+      trimmed.endsWith("/v1") -> "$trimmed/models"
+      trimmed.endsWith("/v1/") -> "${trimmed}models"
+      trimmed.endsWith("/") -> "${trimmed}models"
+      else -> "$trimmed/models"
+    }
+  }
+
+  suspend fun fetchModels(baseUrl: String, apiKey: String): Result<List<String>> =
+    withContext(Dispatchers.IO) {
+      val modelsUrl = buildModelsEndpointUrl(baseUrl)
+      if (!isUrlSafe(modelsUrl)) {
+        return@withContext Result.failure(
+          SecurityException("Invalid or restricted endpoint destination"),
+        )
+      }
+      try {
+        val anthropic = modelsUrl.contains("api.anthropic.com", ignoreCase = true)
+        val request =
+          Request.Builder()
+            .url(modelsUrl)
+            .apply {
+              if (apiKey.isNotBlank()) {
+                if (anthropic) {
+                  addHeader("x-api-key", apiKey.trim())
+                  addHeader("anthropic-version", ANTHROPIC_VERSION)
+                } else {
+                  addHeader("Authorization", "Bearer ${apiKey.trim()}")
+                }
+              }
+              addHeader("HTTP-Referer", "https://github.com/NullCoreDeveloper/NullMusic")
+              addHeader("X-Title", "NullMusic")
+            }
+            .get()
+            .build()
+
+        client.newCall(request).execute().use { response ->
+          val responseBody = response.body.string()
+          if (!response.isSuccessful) {
+            return@withContext Result.failure(
+              Exception("HTTP ${response.code}: ${response.message}"),
+            )
+          }
+          val json = JSONObject(responseBody)
+          val ids = mutableListOf<String>()
+          json.optJSONArray("data")?.let { arr ->
+            for (i in 0 until arr.length()) {
+              val id = arr.optJSONObject(i)?.optString("id")?.trim().orEmpty()
+              if (id.isNotBlank()) ids.add(id)
+            }
+          }
+          if (ids.isEmpty()) {
+            json.optJSONArray("models")?.let { arr ->
+              for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i)
+                val id =
+                  obj?.optString("id")?.ifBlank { obj.optString("name") }?.trim().orEmpty()
+                if (id.isNotBlank()) ids.add(id.removePrefix("models/"))
+              }
+            }
+          }
+          Result.success(ids.distinct().sorted())
+        }
+      } catch (e: Exception) {
+        Result.failure(e)
+      }
+    }
+
   /**
    * Builds a chat request for either the OpenAI-compatible format or Anthropic's native Messages
    * API.
@@ -37,6 +136,7 @@ object OpenRouterService {
     user: String,
     maxTokens: Int,
     temperature: Double?,
+    modelProvider: String = "",
   ): Request {
     val anthropic = isAnthropic(url)
     val body =
@@ -54,6 +154,7 @@ object OpenRouterService {
             msgs.put(JSONObject().put("role", "system").put("content", system))
           msgs.put(JSONObject().put("role", "user").put("content", user))
           put("messages", msgs)
+          applyProviderRouting(this, modelProvider)
         }
         if (temperature != null) put("temperature", temperature)
         put("max_tokens", maxTokens)
@@ -125,6 +226,7 @@ object OpenRouterService {
     mode: String,
     maxRetries: Int = 3,
     sourceLanguage: String? = null,
+    modelProvider: String = "",
     onLog: ((String) -> Unit)? = null,
   ): Result<List<String>> =
     withContext(Dispatchers.IO) {
@@ -228,6 +330,7 @@ Output MUST be a JSON array with EXACTLY $lineCount strings."""
               user = userPrompt,
               maxTokens = lineCount * 100,
               temperature = 0.3,
+              modelProvider = modelProvider,
             )
 
           onLog?.invoke("Calling OpenRouter API (Attempt ${currentAttempt + 1})...")
@@ -324,6 +427,7 @@ Output MUST be a JSON array with EXACTLY $lineCount strings."""
     baseUrl: String,
     apiKey: String,
     model: String,
+    modelProvider: String = "",
   ): Result<String> =
     withContext(Dispatchers.IO) {
       val effectiveUrl = baseUrl.ifBlank { "https://openrouter.ai/api/v1/chat/completions" }
@@ -342,6 +446,7 @@ Output MUST be a JSON array with EXACTLY $lineCount strings."""
             user = "ping",
             maxTokens = 10,
             temperature = null,
+            modelProvider = modelProvider,
           )
 
         val response = client.newCall(request).execute()

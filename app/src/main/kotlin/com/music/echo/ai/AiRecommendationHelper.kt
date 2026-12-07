@@ -4,9 +4,6 @@ import android.content.Context
 import com.music.innertube.YouTube
 import com.music.innertube.models.SongItem
 import echo.music.iad1tya.constants.AiProviderKey
-import echo.music.iad1tya.constants.OpenRouterApiKey
-import echo.music.iad1tya.constants.OpenRouterBaseUrlKey
-import echo.music.iad1tya.constants.OpenRouterModelKey
 import echo.music.iad1tya.db.InternalDatabase
 import echo.music.iad1tya.db.entities.PlaylistEntity
 import echo.music.iad1tya.db.entities.PlaylistSongMap
@@ -15,24 +12,13 @@ import echo.music.iad1tya.db.entities.SongEntity
 import echo.music.iad1tya.utils.dataStore
 import echo.music.iad1tya.utils.get
 import java.time.LocalDateTime
-import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.withContext
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 
 object AiRecommendationHelper {
-  private val client =
-    OkHttpClient.Builder()
-      .connectTimeout(30, TimeUnit.SECONDS)
-      .readTimeout(90, TimeUnit.SECONDS)
-      .writeTimeout(30, TimeUnit.SECONDS)
-      .build()
 
   private const val PLAYLIST_NAME = "From your taste by Echo Music"
 
@@ -85,60 +71,21 @@ object AiRecommendationHelper {
           // Future Puter Implementation
           "[]"
         } else {
-          val apiKey = context.dataStore.get(OpenRouterApiKey, "")
-          val baseUrl =
-            context.dataStore.get(
-              OpenRouterBaseUrlKey,
-              "https://openrouter.ai/api/v1/chat/completions",
-            )
-          val model = context.dataStore.get(OpenRouterModelKey, "openrouter/free")
-
-          if (apiKey.isEmpty()) {
-            onLog?.invoke("API Key is missing.")
-            return@withContext
-          }
-
-          if (!echo.music.iad1tya.api.OpenRouterService.isUrlSafe(baseUrl)) {
-            onLog?.invoke("Restricted or unsafe AI endpoint destination.")
-            return@withContext
-          }
-
-          val requestBody =
-            JSONObject()
-              .apply {
-                put("model", model)
-                put(
-                  "messages",
-                  JSONArray().apply {
-                    put(
-                      JSONObject().apply {
-                        put("role", "user")
-                        put("content", prompt)
-                      },
-                    )
-                  },
-                )
-              }
-              .toString()
-              .toRequestBody("application/json".toMediaType())
-
-          val request =
-            Request.Builder()
-              .url(baseUrl)
-              .addHeader("Authorization", "Bearer $apiKey")
-              .post(requestBody)
-              .build()
-
-          val response = client.newCall(request).execute()
-          if (!response.isSuccessful) {
-            onLog?.invoke("AI Request failed: ${response.code}")
-            return@withContext
-          }
-
-          val responseString = response.body?.string() ?: return@withContext
-          val responseJson = JSONObject(responseString)
-          val choices = responseJson.optJSONArray("choices") ?: return@withContext
-          choices.optJSONObject(0)?.optJSONObject("message")?.optString("content") ?: "[]"
+          val messages =
+            JSONArray().apply {
+              put(
+                JSONObject().apply {
+                  put("role", "user")
+                  put("content", prompt)
+                },
+              )
+            }
+          AiChatHelper.requestChatCompletion(
+            context = context,
+            messages = messages,
+            fallbackContent = "[]",
+            onLog = onLog,
+          ) ?: return@withContext
         }
 
       // Clean output just in case of markdown formatting

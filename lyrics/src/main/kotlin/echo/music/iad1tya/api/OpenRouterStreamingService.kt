@@ -40,6 +40,7 @@ object OpenRouterStreamingService {
     baseUrl: String,
     model: String,
     mode: String,
+    modelProvider: String = "",
   ): Flow<StreamChunk> = flow {
     if (text.isBlank()) {
       emit(StreamChunk.Error("Input text is empty"))
@@ -119,6 +120,7 @@ Output MUST be a JSON array with EXACTLY $lineCount strings."""
           put("stream", true)
           put("temperature", 0.3)
           put("max_tokens", lineCount * 100)
+          OpenRouterService.applyProviderRouting(this, modelProvider)
         }
 
       val request =

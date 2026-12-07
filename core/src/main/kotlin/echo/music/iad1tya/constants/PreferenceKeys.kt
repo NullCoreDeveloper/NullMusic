@@ -11,6 +11,7 @@ import java.time.ZoneOffset
 
 val IsFirstRunKey = booleanPreferencesKey("isFirstRun")
 val DataSaverEnabledKey = booleanPreferencesKey("dataSaverEnabled")
+val YouTubeVideoFallbackEnabledKey = booleanPreferencesKey("youtubeVideoFallbackEnabled")
 val SpotifySpDcKey = stringPreferencesKey("spotify_sp_dc")
 val SpotifySpKeyKey = stringPreferencesKey("spotify_sp_key")
 val SpotifyAccountNameKey = stringPreferencesKey("spotify_account_name")
@@ -522,8 +523,36 @@ val OpenRouterApiKey = stringPreferencesKey("openRouterApiKey")
 val AiProviderKey = stringPreferencesKey("aiProvider")
 val OpenRouterBaseUrlKey = stringPreferencesKey("openRouterBaseUrl")
 val OpenRouterModelKey = stringPreferencesKey("openRouterModel")
+val CustomAiModelsKey = stringPreferencesKey("customAiModels")
+val AiModelProviderKey = stringPreferencesKey("aiModelProvider")
 val TranslateModeKey = stringPreferencesKey("translateMode")
 val TranslateLanguageKey = stringPreferencesKey("translateLanguage")
+val TranslationDisplayModeKey = stringPreferencesKey("translationDisplayMode")
+
+enum class TranslationDisplayMode {
+  DUAL_TRANSLATED_FIRST,
+  DUAL_ORIGINAL_FIRST,
+  TRANSLATED_ONLY,
+  ORIGINAL_ONLY,
+}
+
+fun TranslationDisplayMode.displayLabel(): String {
+  val isRu = java.util.Locale.getDefault().language.equals("ru", ignoreCase = true)
+  return when (this) {
+    TranslationDisplayMode.DUAL_TRANSLATED_FIRST ->
+      if (isRu) "Двойной (перевод сверху)" else "Dual (Translation first)"
+    TranslationDisplayMode.DUAL_ORIGINAL_FIRST ->
+      if (isRu) "Двойной (оригинал сверху)" else "Dual (Original first)"
+    TranslationDisplayMode.TRANSLATED_ONLY ->
+      if (isRu) "Только перевод" else "Translated only"
+    TranslationDisplayMode.ORIGINAL_ONLY ->
+      if (isRu) "Только оригинал" else "Original only"
+  }
+}
+
+fun defaultTranslateLanguage(): String =
+  if (java.util.Locale.getDefault().language.equals("ru", ignoreCase = true)) "ru" else "en"
+
 val AutoTranslateKey = booleanPreferencesKey("autoTranslate")
 val AiRecommendationsKey = booleanPreferencesKey("aiRecommendations")
 val LastAiRecommendationUpdateDayKey = longPreferencesKey("lastAiRecommendationUpdateDay")

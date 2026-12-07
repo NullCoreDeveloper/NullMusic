@@ -38,7 +38,11 @@ data class SongEntity(
   @ColumnInfo(name = "isUploaded", defaultValue = false.toString()) val isUploaded: Boolean = false,
   @ColumnInfo(name = "isVideo", defaultValue = false.toString()) val isVideo: Boolean = false,
   @ColumnInfo(defaultValue = "0") val hideFromQuickPicks: Boolean = false,
+  @ColumnInfo(defaultValue = "NULL") val overrideVideoId: String? = null,
 ) {
+  val effectiveVideoId: String
+    get() = overrideVideoId?.takeIf { it.isNotBlank() } ?: id
+
   fun localToggleLike() =
     copy(
       liked = !liked,
@@ -51,7 +55,10 @@ data class SongEntity(
         likedDate = if (!liked) LocalDateTime.now() else null,
         inLibrary = if (!liked) inLibrary ?: LocalDateTime.now() else inLibrary,
       )
-      .also { CoroutineScope(Dispatchers.IO).launch { YouTube.likeVideo(id, !liked) } }
+      .also {
+        val targetId = effectiveVideoId
+        CoroutineScope(Dispatchers.IO).launch { YouTube.likeVideo(targetId, !liked) }
+      }
 
   fun toggleLibrary(syncToYouTube: Boolean = true) =
     copy(

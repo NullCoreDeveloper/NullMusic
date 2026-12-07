@@ -34,7 +34,9 @@ import echo.music.iad1tya.lyrics.LyricsProviderRegistry
 import echo.music.iad1tya.lyrics.LyricsUtils
 import echo.music.iad1tya.ui.utils.resize
 import echo.music.iad1tya.utils.YTPlayerUtils
+import echo.music.iad1tya.utils.YouTubeVideoFallbackHelper
 import echo.music.iad1tya.utils.dataStore
+import echo.music.iad1tya.utils.preference
 import echo.music.iad1tya.utils.enumPreference
 import java.net.Inet4Address
 import java.net.Inet6Address
@@ -81,6 +83,12 @@ constructor(
       DownloadQuality.YOUTUBE,
     )
   private val ipVersion by enumPreference(context, IpVersionKey, IpVersion.AUTO)
+  private val youtubeVideoFallbackEnabled by
+    preference(
+      context,
+      echo.music.iad1tya.constants.YouTubeVideoFallbackEnabledKey,
+      true,
+    )
   private val songUrlCache = ConcurrentHashMap<String, ResolvedStream>()
 
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -150,10 +158,12 @@ constructor(
 
       val playbackData =
         runBlocking(Dispatchers.IO) {
-            YTPlayerUtils.playerResponseForPlayback(
-              videoId = mediaId,
-              audioQuality = AudioQuality.AUTO,
+            YouTubeVideoFallbackHelper.resolvePlaybackData(
+              mediaId = mediaId,
+              database = database,
               connectivityManager = connectivityManager,
+              audioQuality = AudioQuality.AUTO,
+              fallbackEnabled = youtubeVideoFallbackEnabled,
             )
           }
           .getOrThrow()

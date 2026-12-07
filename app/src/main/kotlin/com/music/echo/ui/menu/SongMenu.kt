@@ -267,13 +267,30 @@ fun SongMenu(
 
   var showChoosePlaylistDialog by rememberSaveable { mutableStateOf(false) }
 
+  var showAudioSourceDialog by rememberSaveable { mutableStateOf(false) }
+
+  if (showAudioSourceDialog) {
+    echo.music.iad1tya.ui.component.AudioSourcePickerDialog(
+      songId = song.id,
+      title = song.song.title,
+      artist = song.artists.joinToString(", ") { it.name },
+      currentDurationSec = song.song.duration.takeIf { it > 0 },
+      currentOverrideVideoId = song.song.overrideVideoId,
+      onDismiss = { showAudioSourceDialog = false },
+    )
+  }
+
   var showErrorPlaylistAddDialog by rememberSaveable { mutableStateOf(false) }
 
   AddToPlaylistDialog(
     isVisible = showChoosePlaylistDialog,
     onGetSong = { playlist ->
       coroutineScope.launch(Dispatchers.IO) {
-        playlist.playlist.browseId?.let { browseId -> YouTube.addToPlaylist(browseId, song.id) }
+        val resolvedId =
+          echo.music.iad1tya.utils.YouTubeVideoFallbackHelper
+            .resolveEffectivePlaylistSongIds(database, listOf(song.id))
+            .firstOrNull() ?: song.id
+        playlist.playlist.browseId?.let { browseId -> YouTube.addToPlaylist(browseId, resolvedId) }
       }
       listOf(song.id)
     },
@@ -455,6 +472,26 @@ fun SongMenu(
       Material3MenuGroup(
         items =
           listOfNotNull(
+            if (!song.song.isLocal && !song.id.startsWith("addon_")) {
+              val hasVideoSource = !song.song.overrideVideoId.isNullOrBlank()
+              Material3MenuItemData(
+                title = { Text(text = "Источник аудио") },
+                description = {
+                  Text(
+                    text =
+                      if (hasVideoSource) "YouTube видео (${song.song.overrideVideoId})"
+                      else "Оригинал (YouTube Music)",
+                  )
+                },
+                icon = {
+                  Icon(
+                    painter = painterResource(R.drawable.discover_tune),
+                    contentDescription = null,
+                  )
+                },
+                onClick = { showAudioSourceDialog = true },
+              )
+            } else null,
             if (listenTogetherManager != null && listenTogetherManager.isGuestPlaybackRestricted) {
               Material3MenuItemData(
                 title = { Text(text = stringResource(R.string.suggest_to_host)) },

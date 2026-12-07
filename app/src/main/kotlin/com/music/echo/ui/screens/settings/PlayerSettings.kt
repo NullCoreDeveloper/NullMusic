@@ -68,6 +68,7 @@ import echo.music.iad1tya.constants.ShufflePlaylistFirstKey
 import echo.music.iad1tya.constants.SimilarContent
 import echo.music.iad1tya.constants.SkipSilenceInstantKey
 import echo.music.iad1tya.constants.SkipSilenceKey
+import echo.music.iad1tya.constants.YouTubeVideoFallbackEnabledKey
 import echo.music.iad1tya.constants.StopMusicOnTaskClearKey
 import echo.music.iad1tya.constants.UsbDacVolumeModeKey
 import echo.music.iad1tya.constants.VarispeedKey
@@ -118,6 +119,8 @@ fun PlayerSettings(
   val (skipSilence, onSkipSilenceChange) = rememberPreference(SkipSilenceKey, defaultValue = false)
   val (skipSilenceInstant, onSkipSilenceInstantChange) =
     rememberPreference(SkipSilenceInstantKey, defaultValue = false)
+  val (youtubeVideoFallbackEnabled, onYoutubeVideoFallbackEnabledChange) =
+    rememberPreference(YouTubeVideoFallbackEnabledKey, defaultValue = true)
   val (varispeed, onVarispeedChange) = rememberPreference(VarispeedKey, defaultValue = false)
   val (audioNormalization, onAudioNormalizationChange) =
     rememberPreference(AudioNormalizationKey, defaultValue = true)
@@ -761,6 +764,33 @@ fun PlayerSettings(
                 )
               },
               trailingContent = { Text(text = historyDuration.roundToInt().toString()) },
+            ),
+          )
+          add(
+            Material3SettingsItem(
+              icon = painterResource(R.drawable.discover_tune),
+              title = { Text("Фоллбек на YouTube видео") },
+              description = {
+                Text("Искать замену на YouTube, если трек YouTube Music недоступен или заблокирован")
+              },
+              trailingContent = {
+                Switch(
+                  checked = youtubeVideoFallbackEnabled,
+                  onCheckedChange = onYoutubeVideoFallbackEnabledChange,
+                  thumbContent = {
+                    Icon(
+                      painter =
+                        painterResource(
+                          id =
+                            if (youtubeVideoFallbackEnabled) R.drawable.check else R.drawable.close,
+                        ),
+                      contentDescription = null,
+                      modifier = Modifier.size(SwitchDefaults.IconSize),
+                    )
+                  },
+                )
+              },
+              onClick = { onYoutubeVideoFallbackEnabledChange(!youtubeVideoFallbackEnabled) },
             ),
           )
           add(

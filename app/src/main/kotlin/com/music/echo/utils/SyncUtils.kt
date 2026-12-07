@@ -409,8 +409,8 @@ constructor(
         return@withContext
       }
 
-      withRetry { YouTube.likeVideo(s.id, s.liked) }
-        .onFailure { e -> Timber.e(e, "Failed to like song on YouTube: ${s.id}") }
+      withRetry { YouTube.likeVideo(s.effectiveVideoId, s.liked) }
+        .onFailure { e -> Timber.e(e, "Failed to like song on YouTube: ${s.effectiveVideoId}") }
     }
 
   private suspend fun executeSyncLikedSongs(): Boolean =

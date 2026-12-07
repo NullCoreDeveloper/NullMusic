@@ -176,7 +176,11 @@ fun YouTubeSongMenu(
     onGetSong = { playlist ->
       database.withTransaction { insert(song.toMediaMetadata()) }
       coroutineScope.launch(Dispatchers.IO) {
-        playlist.playlist.browseId?.let { browseId -> YouTube.addToPlaylist(browseId, song.id) }
+        val resolvedId =
+          echo.music.iad1tya.utils.YouTubeVideoFallbackHelper
+            .resolveEffectivePlaylistSongIds(database, listOf(song.id))
+            .firstOrNull() ?: song.id
+        playlist.playlist.browseId?.let { browseId -> YouTube.addToPlaylist(browseId, resolvedId) }
       }
       listOf(song.id)
     },

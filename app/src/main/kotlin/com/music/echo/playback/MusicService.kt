@@ -3061,6 +3061,30 @@ class MusicService : MediaLibraryService(), Player.Listener, PlaybackStatsListen
     scope.launch { toggleLike(database.song(songId).first()) }
   }
 
+  /**
+   * Drops cached stream/player cache entries for [mediaId] and restarts playback from the start
+   * if [mediaId] is currently active, so an audio source switch takes effect immediately.
+   */
+  fun reloadSongAudioSource(mediaId: String) {
+    songUrlCache.keys.filter { it.startsWith("${mediaId}_") }.forEach { songUrlCache.remove(it) }
+    bypassCacheForQualityChange.add(mediaId)
+    scope.launch(Dispatchers.IO) {
+      runCatching { playerCache.removeResource(mediaId) }
+      withContext(Dispatchers.Main) {
+        if (player.currentMediaItem?.mediaId == mediaId) {
+          val currentIndex = player.currentMediaItemIndex
+          val wasPlaying = player.isPlaying
+          player.stop()
+          player.seekTo(currentIndex, 0L)
+          player.prepare()
+          if (wasPlaying || player.playWhenReady) {
+            player.play()
+          }
+        }
+      }
+    }
+  }
+
   private suspend fun toggleLike(songToToggle: echo.music.iad1tya.db.entities.Song?) {
     songToToggle?.let {
       val song = it.song.toggleLike()
@@ -4914,10 +4938,21 @@ class MusicService : MediaLibraryService(), Player.Listener, PlaybackStatsListen
                 ),
               )
             } else {
-              YTPlayerUtils.playerResponseForPlayback(
-                videoId = mediaId,
-                audioQuality = youtubeQualityFor(lockedQuality),
+              val fallbackEnabled =
+                dataStore.get(
+                  echo.music.iad1tya.constants.YouTubeVideoFallbackEnabledKey,
+                  true,
+                )
+              echo.music.iad1tya.utils.YouTubeVideoFallbackHelper.resolvePlaybackData(
+                mediaId = mediaId,
+                database = database,
                 connectivityManager = connectivityManager,
+                audioQuality = youtubeQualityFor(lockedQuality),
+                fallbackEnabled = fallbackEnabled,
+                titleHint = dbSong?.song?.title,
+                artistHint =
+                  dbSong?.artists?.joinToString(", ") { it.name }?.replace(" - Topic", ""),
+                durationSecHint = dbSong?.song?.duration?.takeIf { it > 0 },
               )
             }
           }
@@ -5546,10 +5581,17 @@ class MusicService : MediaLibraryService(), Player.Listener, PlaybackStatsListen
         if (mediaId.startsWith("addon_")) return@withContext null
         if (!isPreferredAddonGenerationCurrent(resolutionGeneration)) return@withContext null
 
-        YTPlayerUtils.playerResponseForPlayback(
-            videoId = mediaId,
-            audioQuality = audioQuality,
+        val fallbackEnabled =
+          dataStore.get(echo.music.iad1tya.constants.YouTubeVideoFallbackEnabledKey, true)
+        echo.music.iad1tya.utils.YouTubeVideoFallbackHelper.resolvePlaybackData(
+            mediaId = mediaId,
+            database = database,
             connectivityManager = connectivityManager,
+            audioQuality = audioQuality,
+            fallbackEnabled = fallbackEnabled,
+            titleHint = knownTitle,
+            artistHint = knownArtist,
+            durationSecHint = dbSong?.song?.duration?.takeIf { it > 0 },
           )
           .getOrNull()
           ?.streamUrl
@@ -6808,11 +6850,21 @@ class MusicService : MediaLibraryService(), Player.Listener, PlaybackStatsListen
                   ?.joinToString(separator = ", ") { artist -> artist.name }
                   ?.replace(" - Topic", "")
 
+              val fallbackEnabled =
+                dataStore.get(
+                  echo.music.iad1tya.constants.YouTubeVideoFallbackEnabledKey,
+                  true,
+                )
               val playbackData =
-                echo.music.iad1tya.utils.YTPlayerUtils.playerResponseForPlayback(
-                  videoId = mediaId,
-                  audioQuality = youtubeQualityFor(effectivePreloadQuality),
+                echo.music.iad1tya.utils.YouTubeVideoFallbackHelper.resolvePlaybackData(
+                  mediaId = mediaId,
+                  database = database,
                   connectivityManager = connectivityManager,
+                  audioQuality = youtubeQualityFor(effectivePreloadQuality),
+                  fallbackEnabled = fallbackEnabled,
+                  titleHint = dbSong?.song?.title,
+                  artistHint = knownArtist,
+                  durationSecHint = dbSong?.song?.duration?.takeIf { it > 0 },
                 )
 
               playbackData.getOrNull()?.let { playback ->

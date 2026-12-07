@@ -204,7 +204,15 @@ fun AddToPlaylistDialog(
             Modifier.clickable {
               selectedPlaylist = playlist
               coroutineScope.launch {
-                val ids = songIds ?: withContext(Dispatchers.IO) { onGetSong(playlist) }
+                val ids =
+                  songIds
+                    ?: withContext(Dispatchers.IO) {
+                      echo.music.iad1tya.utils.YouTubeVideoFallbackHelper
+                        .resolveEffectivePlaylistSongIds(
+                          database = database,
+                          songIds = onGetSong(playlist),
+                        )
+                    }
                 songIds = ids
                 val dupes =
                   withContext(Dispatchers.IO) { database.playlistDuplicates(playlist.id, ids) }

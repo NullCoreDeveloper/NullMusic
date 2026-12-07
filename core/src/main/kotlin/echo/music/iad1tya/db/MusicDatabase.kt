@@ -116,7 +116,7 @@ class MusicDatabase(
       SortedSongAlbumMap::class,
       PlaylistSongMapPreview::class,
     ],
-  version = 48,
+  version = 49,
   exportSchema = true,
   autoMigrations =
     [
@@ -191,6 +191,7 @@ abstract class InternalDatabase : RoomDatabase() {
               MIGRATION_43_44,
               MIGRATION_44_45,
               MIGRATION_45_46,
+              MIGRATION_48_49,
             )
             .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
             .setTransactionExecutor(java.util.concurrent.Executors.newFixedThreadPool(4))
@@ -1140,3 +1141,13 @@ class Migration47To48Spec : AutoMigrationSpec {
     }
   }
 }
+
+val MIGRATION_48_49 =
+  object : Migration(48, 49) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+      if (!hasColumn(db, "song", "overrideVideoId")) {
+        db.execSQL("ALTER TABLE `song` ADD COLUMN `overrideVideoId` TEXT DEFAULT NULL")
+        Timber.tag("MIGRATION_48_49").i("Added overrideVideoId column to song")
+      }
+    }
+  }

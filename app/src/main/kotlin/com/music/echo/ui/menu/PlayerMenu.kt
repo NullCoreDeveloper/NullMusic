@@ -340,6 +340,20 @@ fun PlayerMenu(
     onDismiss = { showListenTogetherDialog = false },
   )
 
+  var showAudioSourceDialog by rememberSaveable { mutableStateOf(false) }
+
+  if (showAudioSourceDialog) {
+    echo.music.iad1tya.ui.component.AudioSourcePickerDialog(
+      songId = mediaMetadata.id,
+      title = mediaMetadata.title,
+      artist = artists.joinToString(", ") { it.name },
+      currentDurationSec = mediaMetadata.duration.takeIf { it > 0 },
+      currentOverrideVideoId = librarySong?.song?.overrideVideoId,
+      mediaMetadataHint = mediaMetadata,
+      onDismiss = { showAudioSourceDialog = false },
+    )
+  }
+
   var showSelectArtistDialog by rememberSaveable { mutableStateOf(false) }
 
   if (showSelectArtistDialog) {
@@ -607,6 +621,29 @@ fun PlayerMenu(
                 onClick = { showAudioDeviceBottomSheet = true },
               ),
             )
+            if (!isEpisode && !mediaMetadata.id.startsWith("addon_") && librarySong?.song?.isLocal != true) {
+              val hasVideoSource = !librarySong?.song?.overrideVideoId.isNullOrBlank()
+              add(
+                Material3MenuItemData(
+                  title = { Text(text = "Источник аудио") },
+                  description = {
+                    Text(
+                      text =
+                        if (hasVideoSource) "YouTube видео (${librarySong?.song?.overrideVideoId})"
+                        else "Оригинал (YouTube Music)",
+                    )
+                  },
+                  icon = {
+                    Icon(
+                      painter = painterResource(R.drawable.discover_tune),
+                      contentDescription = null,
+                      modifier = Modifier.size(24.dp),
+                    )
+                  },
+                  onClick = { showAudioSourceDialog = true },
+                ),
+              )
+            }
             add(
               Material3MenuItemData(
                 title = {

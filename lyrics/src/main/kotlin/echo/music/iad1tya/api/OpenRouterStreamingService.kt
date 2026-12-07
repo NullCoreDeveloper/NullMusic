@@ -119,7 +119,7 @@ Output MUST be a JSON array with EXACTLY $lineCount strings."""
           put("messages", messages)
           put("stream", true)
           put("temperature", 0.3)
-          put("max_tokens", lineCount * 100)
+          put("max_tokens", (lineCount * 80).coerceIn(512, 4096))
           OpenRouterService.applyProviderRouting(this, modelProvider)
         }
 
@@ -242,58 +242,7 @@ Output MUST be a JSON array with EXACTLY $lineCount strings."""
   private fun parseTranslationContent(
     content: String,
     expectedLineCount: Int,
-  ): Result<List<String>> {
-    var translatedLines: List<String>? = null
-
-    try {
-      val jsonArray = JSONArray(content.trim())
-      translatedLines = (0 until jsonArray.length()).map { jsonArray.optString(it) }
-    } catch (e: Exception) {
-
-      var cleanedContent = content.replace("```json", "").replace("```", "").trim()
-
-      try {
-        val jsonArray = JSONArray(cleanedContent)
-        translatedLines = (0 until jsonArray.length()).map { jsonArray.optString(it) }
-      } catch (e2: Exception) {
-
-        val startIdx = cleanedContent.indexOf('[')
-        val endIdx = cleanedContent.lastIndexOf(']')
-
-        if (startIdx != -1 && endIdx != -1 && endIdx > startIdx) {
-          val jsonString = cleanedContent.substring(startIdx, endIdx + 1)
-          try {
-            val jsonArray = JSONArray(jsonString)
-            translatedLines = (0 until jsonArray.length()).map { jsonArray.optString(it) }
-          } catch (e3: Exception) {
-
-            translatedLines =
-              cleanedContent
-                .lines()
-                .filter { it.trim().isNotEmpty() }
-                .map { it.trim().removeSurrounding("\"").removeSurrounding("'") }
-          }
-        }
-      }
-    }
-
-    if (translatedLines == null) {
-      return Result.failure(Exception("Failed to parse translation"))
-    }
-
-    return when {
-      translatedLines.size == expectedLineCount -> Result.success(translatedLines)
-      translatedLines.size > expectedLineCount ->
-        Result.success(translatedLines.take(expectedLineCount))
-      else -> {
-        val paddedLines = translatedLines.toMutableList()
-        while (paddedLines.size < expectedLineCount) {
-          paddedLines.add("")
-        }
-        Result.success(paddedLines)
-      }
-    }
-  }
+  ): Result<List<String>> = OpenRouterService.parseTranslationContent(content, expectedLineCount)
 
   sealed class StreamChunk {
     data class Content(val text: String) : StreamChunk()

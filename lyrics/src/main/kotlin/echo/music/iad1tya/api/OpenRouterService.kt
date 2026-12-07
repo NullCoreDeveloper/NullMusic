@@ -21,9 +21,98 @@ object OpenRouterService {
 
   private const val ANTHROPIC_VERSION = "2023-06-01"
 
-  private fun isAnthropic(url: String): Boolean =
+  fun isAnthropic(url: String): Boolean =
     url.contains("api.anthropic.com", ignoreCase = true) &&
       url.contains("/messages", ignoreCase = true)
+
+  fun stripThinkingBlocks(content: String): String =
+    content
+      .replace(Regex("""<think>[\s\S]*?</think>""", RegexOption.IGNORE_CASE), "")
+      .trim()
+
+  fun parseTranslationContent(
+    content: String,
+    expectedLineCount: Int,
+  ): Result<List<String>> {
+    val cleaned =
+      stripThinkingBlocks(content)
+        .replace("```json", "")
+        .replace("```", "")
+        .trim()
+    if (cleaned.isBlank()) {
+      return Result.failure(Exception("Empty translation response"))
+    }
+
+    var translatedLines: List<String>? =
+      runCatching {
+        val arr = JSONArray(cleaned)
+        (0 until arr.length()).map { arr.optString(it) }
+      }
+        .getOrNull()
+
+    if (translatedLines == null) {
+      translatedLines =
+        runCatching {
+          val obj = JSONObject(cleaned)
+          val candidateArray =
+            obj.optJSONArray("translations")
+              ?: obj.optJSONArray("lines")
+              ?: obj.optJSONArray("result")
+              ?: obj.keys().asSequence().firstNotNullOfOrNull { key -> obj.optJSONArray(key) }
+          candidateArray?.let { arr -> (0 until arr.length()).map { arr.optString(it) } }
+        }
+          .getOrNull()
+    }
+
+    if (translatedLines == null) {
+      val startIdx = cleaned.indexOf('[')
+      val endIdx = cleaned.lastIndexOf(']')
+      if (startIdx != -1 && endIdx != -1 && endIdx > startIdx) {
+        translatedLines =
+          runCatching {
+            val arr = JSONArray(cleaned.substring(startIdx, endIdx + 1))
+            (0 until arr.length()).map { arr.optString(it) }
+          }
+            .getOrNull()
+      }
+    }
+
+    if (translatedLines == null) {
+      val fallbackLines =
+        cleaned
+          .lines()
+          .map { line ->
+            line
+              .trim()
+              .replace(Regex("""^\d+[.)]\s*"""), "")
+              .removeSuffix(",")
+              .trim()
+              .removeSurrounding("\"")
+              .removeSurrounding("'")
+          }
+          .filter { it.isNotEmpty() }
+      if (fallbackLines.isNotEmpty()) {
+        translatedLines = fallbackLines
+      }
+    }
+
+    if (translatedLines == null) {
+      return Result.failure(Exception("Failed to parse translation"))
+    }
+
+    return when {
+      translatedLines.size == expectedLineCount -> Result.success(translatedLines)
+      translatedLines.size > expectedLineCount ->
+        Result.success(translatedLines.take(expectedLineCount))
+      else -> {
+        val padded = translatedLines.toMutableList()
+        while (padded.size < expectedLineCount) {
+          padded.add("")
+        }
+        Result.success(padded)
+      }
+    }
+  }
 
   fun isProviderConfigured(
     provider: String,
@@ -328,7 +417,7 @@ Output MUST be a JSON array with EXACTLY $lineCount strings."""
               model = model,
               system = systemPrompt,
               user = userPrompt,
-              maxTokens = lineCount * 100,
+              maxTokens = (lineCount * 80).coerceIn(512, 4096),
               temperature = 0.3,
               modelProvider = modelProvider,
             )
@@ -356,61 +445,13 @@ Output MUST be a JSON array with EXACTLY $lineCount strings."""
             return@withContext Result.failure(Exception("Translation failed: $errorMsg"))
           }
 
-          run {
-            var content = extractContent(responseBody)
-
-            if (!content.isNullOrBlank()) {
-
-              var translatedLines: List<String>? = null
-
-              try {
-                val jsonArray = JSONArray(content)
-                translatedLines = (0 until jsonArray.length()).map { jsonArray.optString(it) }
-              } catch (e: Exception) {
-
-                content = content.replace("```json", "").replace("```", "").trim()
-
-                try {
-                  val jsonArray = JSONArray(content)
-                  translatedLines = (0 until jsonArray.length()).map { jsonArray.optString(it) }
-                } catch (e2: Exception) {
-
-                  val startIdx = content.indexOf('[')
-                  val endIdx = content.lastIndexOf(']')
-
-                  if (startIdx != -1 && endIdx != -1 && endIdx > startIdx) {
-                    val jsonString = content.substring(startIdx, endIdx + 1)
-                    try {
-                      val jsonArray = JSONArray(jsonString)
-                      translatedLines = (0 until jsonArray.length()).map { jsonArray.optString(it) }
-                    } catch (e3: Exception) {
-
-                      translatedLines =
-                        content
-                          .lines()
-                          .filter { it.trim().isNotEmpty() }
-                          .map { it.trim().removeSurrounding("\"").removeSurrounding("'") }
-                    }
-                  }
-                }
-              }
-
-              if (translatedLines != null) {
-                onLog?.invoke("Successfully parsed ${translatedLines.size} lines")
-                if (translatedLines.size == lineCount) {
-                  return@withContext Result.success(translatedLines)
-                } else if (translatedLines.size > lineCount) {
-
-                  return@withContext Result.success(translatedLines.take(lineCount))
-                } else {
-
-                  val paddedLines = translatedLines.toMutableList()
-                  while (paddedLines.size < lineCount) {
-                    paddedLines.add("")
-                  }
-                  return@withContext Result.success(paddedLines)
-                }
-              }
+          val content = extractContent(responseBody)
+          if (!content.isNullOrBlank()) {
+            val parsed = parseTranslationContent(content, lineCount)
+            if (parsed.isSuccess) {
+              val linesResult = parsed.getOrThrow()
+              onLog?.invoke("Successfully parsed ${linesResult.size} lines")
+              return@withContext Result.success(linesResult)
             }
           }
         } catch (e: Exception) {

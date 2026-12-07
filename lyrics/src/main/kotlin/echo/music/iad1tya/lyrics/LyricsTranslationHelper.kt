@@ -411,7 +411,11 @@ object LyricsTranslationHelper {
                     }
                   },
                 )
-              } else if (useStreaming && provider != "Custom") {
+              } else if (
+                useStreaming &&
+                  provider != "Custom" &&
+                  !OpenRouterService.isAnthropic(baseUrl)
+              ) {
                 Timber.d("Using streaming for translation with provider: $provider")
                 var translatedLines: List<String>? = null
                 var hasError = false
@@ -461,12 +465,25 @@ object LyricsTranslationHelper {
                 Timber.d(
                   "Streaming collection complete. hasError=$hasError, translatedLines=${translatedLines?.size}",
                 )
-                if (hasError) {
-                  Result.failure(Exception(errorMessage))
-                } else if (translatedLines != null) {
-                  Result.success(translatedLines)
+                if (!hasError && translatedLines != null) {
+                  Result.success(translatedLines!!)
                 } else {
-                  Result.failure(Exception("No translation received"))
+                  Timber.w("Streaming failed ($errorMessage), falling back to non-streaming request")
+                  OpenRouterService.translate(
+                    text = fullText,
+                    targetLanguage = fullLanguageName,
+                    apiKey = apiKey,
+                    baseUrl = baseUrl,
+                    model = model,
+                    mode = mode,
+                    modelProvider = modelProvider,
+                    onLog = { logMsg ->
+                      val currentStatus = _status.value
+                      if (currentStatus is TranslationStatus.Translating) {
+                        _status.value = currentStatus.copy(logs = currentStatus.logs + logMsg)
+                      }
+                    },
+                  )
                 }
               } else {
                 Timber.d("Using non-streaming for translation")

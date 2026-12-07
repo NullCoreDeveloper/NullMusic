@@ -494,7 +494,7 @@ fun AiSettings(
               .show()
             return@TextFieldDialog
           }
-          if (!url.endsWith("/chat/completions") && !url.endsWith("/messages")) {
+          if (!url.contains("?") && !url.endsWith("/chat/completions") && !url.endsWith("/messages")) {
             url =
               when {
                 url.endsWith("/v1") -> "$url/chat/completions"

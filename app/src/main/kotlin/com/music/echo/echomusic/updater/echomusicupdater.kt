@@ -635,8 +635,10 @@ fun isNewerVersion(latestVersion: String, currentVersion: String): Boolean {
   val latestVersionClean = latestVersion.removePrefix("b").removePrefix("v")
   val currentVersionClean = currentVersion.removePrefix("b").removePrefix("v")
 
-  val latestParts = latestVersionClean.split(".").map { it.toIntOrNull() ?: 0 }
-  val currentParts = currentVersionClean.split(".").map { it.toIntOrNull() ?: 0 }
+  val latestParts =
+    latestVersionClean.substringBefore("-").split(".").map { it.toIntOrNull() ?: 0 }
+  val currentParts =
+    currentVersionClean.substringBefore("-").split(".").map { it.toIntOrNull() ?: 0 }
 
   for (i in 0 until maxOf(latestParts.size, currentParts.size)) {
     val latest = latestParts.getOrElse(i) { 0 }
@@ -680,9 +682,7 @@ suspend fun checkForUpdate(
 
       val currentVersion = BuildConfig.VERSION_NAME
       val targetTagName = targetRelease.getString("tag_name")
-      val currentClean = currentVersion.removePrefix("b").removePrefix("v").trim()
-      val targetClean = targetTagName.removePrefix("b").removePrefix("v").trim()
-      val shouldShow = currentClean != targetClean
+      val shouldShow = isNewerVersion(targetTagName, currentVersion)
 
       if (shouldShow) {
         val tagWithPrefix = targetRelease.getString("tag_name")

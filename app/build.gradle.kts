@@ -31,8 +31,8 @@ android {
     applicationId = vivoIslandPackage ?: "com.nullcore.music"
     minSdk = 26
     targetSdk = 36
-    versionCode = 171
-    versionName = "1.4.10"
+    versionCode = 526
+    versionName = "5.3.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     vectorDrawables.useSupportLibrary = true

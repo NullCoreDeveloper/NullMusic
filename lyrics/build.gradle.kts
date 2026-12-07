@@ -17,6 +17,7 @@ kotlin { jvmToolchain(21) }
 
 dependencies {
   implementation(project(":core"))
+  implementation(project(":metadata"))
   implementation(project(":unison"))
   implementation(project(":lrclib"))
   implementation(project(":kugou"))

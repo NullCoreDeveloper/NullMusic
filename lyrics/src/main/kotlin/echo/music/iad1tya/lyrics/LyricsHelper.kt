@@ -2,6 +2,7 @@ package echo.music.iad1tya.lyrics
 
 import android.content.Context
 import android.util.LruCache
+import com.music.echo.metadata.cleaner.MetadataCleaner
 import dagger.hilt.android.qualifiers.ApplicationContext
 import echo.music.iad1tya.constants.LyricsProviderOrderKey
 import echo.music.iad1tya.db.entities.LyricsEntity.Companion.LYRICS_NOT_FOUND
@@ -132,11 +133,44 @@ constructor(
   ): String? =
     withTimeoutOrNull(PROVIDER_TIMEOUT_MS) {
       try {
+        val rawArtists = mediaMetadata.artists.joinToString { it.name }
+        val primaryAttempt =
+          provider
+            .getLyrics(
+              mediaMetadata.id,
+              mediaMetadata.title,
+              rawArtists,
+              mediaMetadata.duration,
+              mediaMetadata.album?.title,
+            )
+            .getOrElse {
+              if (it is CancellationException) throw it
+              reportException(it)
+              null
+            }
+            ?.takeIf { it != LYRICS_NOT_FOUND && it.isNotBlank() }
+
+        if (primaryAttempt != null) {
+          return@withTimeoutOrNull primaryAttempt
+        }
+
+        val cleaned = MetadataCleaner.clean(mediaMetadata.title, rawArtists)
+        val cleanedTitle = cleaned.cleanTitle.trim()
+        val cleanedArtist = cleaned.primaryArtist.ifBlank { cleaned.cleanArtist }.trim()
+        val hasCleanedDiff =
+          cleanedTitle.isNotBlank() &&
+            (!cleanedTitle.equals(mediaMetadata.title.trim(), ignoreCase = true) ||
+              (cleanedArtist.isNotBlank() &&
+                !cleanedArtist.equals(rawArtists.trim(), ignoreCase = true)))
+        if (!hasCleanedDiff) {
+          return@withTimeoutOrNull null
+        }
+
         provider
           .getLyrics(
             mediaMetadata.id,
-            mediaMetadata.title,
-            mediaMetadata.artists.joinToString { it.name },
+            cleanedTitle,
+            cleanedArtist.ifBlank { rawArtists },
             mediaMetadata.duration,
             mediaMetadata.album?.title,
           )
@@ -145,6 +179,7 @@ constructor(
             reportException(it)
             null
           }
+          ?.takeIf { it != LYRICS_NOT_FOUND && it.isNotBlank() }
       } catch (e: CancellationException) {
         throw e
       } catch (e: Exception) {

@@ -69,8 +69,11 @@ import echo.music.iad1tya.constants.ContentLanguageKey
 import echo.music.iad1tya.constants.CountryCodeToName
 import echo.music.iad1tya.constants.EnableBetterLyricsKey
 import echo.music.iad1tya.constants.EnableCronetKey
+import echo.music.iad1tya.constants.EnableGeniusKey
 import echo.music.iad1tya.constants.EnableKugouKey
 import echo.music.iad1tya.constants.EnableLrcLibKey
+import echo.music.iad1tya.constants.EnableMusixmatchKey
+import echo.music.iad1tya.constants.EnableNetEaseKey
 import echo.music.iad1tya.constants.EnablePaxsenixKey
 import echo.music.iad1tya.constants.EnableSimpMusicKey
 import echo.music.iad1tya.constants.EnableYouLyPlusKey
@@ -241,6 +244,9 @@ fun ContentSettings(
     rememberPreference(key = EnableYouLyPlusKey, defaultValue = true)
   val (enablePaxsenix, onEnablePaxsenixChange) =
     rememberPreference(key = EnablePaxsenixKey, defaultValue = true)
+  val (enableMusixmatch) = rememberPreference(key = EnableMusixmatchKey, defaultValue = true)
+  val (enableNetEase) = rememberPreference(key = EnableNetEaseKey, defaultValue = true)
+  val (enableGenius) = rememberPreference(key = EnableGeniusKey, defaultValue = true)
   val (fetchFasterLyrics, onFetchFasterLyricsChange) =
     rememberPreference(key = FetchFasterLyricsKey, defaultValue = false)
 
@@ -450,6 +456,9 @@ fun ContentSettings(
         "SimpMusic".takeIf { enableSimpMusic },
         "YouLyPlus".takeIf { enableYouLyPlus },
         "Paxsenix".takeIf { enablePaxsenix },
+        "Musixmatch".takeIf { enableMusixmatch },
+        "NetEase".takeIf { enableNetEase },
+        "Genius".takeIf { enableGenius },
       )
 
     val savedOrder = LyricsProviderRegistry.deserializeProviderOrder(lyricsProviderOrder)

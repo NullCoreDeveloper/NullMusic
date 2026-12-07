@@ -107,6 +107,9 @@ val EnableBetterLyricsKey = booleanPreferencesKey("enableBetterLyrics")
 val EnableSimpMusicKey = booleanPreferencesKey("enableSimpMusic")
 val EnableYouLyPlusKey = booleanPreferencesKey("enableYouLyPlus")
 val EnablePaxsenixKey = booleanPreferencesKey("enablePaxsenix")
+val EnableMusixmatchKey = booleanPreferencesKey("enableMusixmatch")
+val EnableNetEaseKey = booleanPreferencesKey("enableNetEase")
+val EnableGeniusKey = booleanPreferencesKey("enableGenius")
 val HideExplicitKey = booleanPreferencesKey("hideExplicit")
 val SponsorBlockEnabledKey = booleanPreferencesKey("sponsor_block_enabled")
 val HideVideoSongsKey = booleanPreferencesKey("hideVideoSongs")
@@ -473,6 +476,9 @@ enum class PreferredLyricsProvider {
   YOULYPLUS,
   PAXSENIX,
   UNISON,
+  MUSIXMATCH,
+  NETEASE,
+  GENIUS,
 }
 
 enum class PlayerButtonsStyle {

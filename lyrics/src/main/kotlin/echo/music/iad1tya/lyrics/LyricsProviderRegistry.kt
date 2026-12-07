@@ -11,7 +11,10 @@ object LyricsProviderRegistry {
       "Unison" to UnisonLyricsProvider,
       "SimpMusic" to SimpMusicLyricsProvider,
       "LrcLib" to LrcLibLyricsProvider,
+      "Musixmatch" to MusixmatchLyricsProvider,
+      "NetEase" to NetEaseLyricsProvider,
       "Kugou" to KuGouLyricsProvider,
+      "Genius" to GeniusLyricsProvider,
       "YouTubeSubtitle" to YouTubeSubtitleLyricsProvider,
       "YouTubeMusic" to YouTubeLyricsProvider,
     )
@@ -30,15 +33,19 @@ object LyricsProviderRegistry {
     order: List<String>,
     outcomes: Map<String, ProviderOutcome>,
   ): ProviderChoice {
+    var firstUnsynced: String? = null
+    var hasPending = false
     for (name in order) {
       when (outcomes[name]) {
-        null -> return ProviderChoice.Pending
+        null -> hasPending = true
         ProviderOutcome.FAILED -> continue
-        ProviderOutcome.SYNCED,
-        ProviderOutcome.UNSYNCED -> return ProviderChoice.Selected(name)
+        ProviderOutcome.SYNCED ->
+          return if (!hasPending) ProviderChoice.Selected(name) else ProviderChoice.Pending
+        ProviderOutcome.UNSYNCED -> if (firstUnsynced == null) firstUnsynced = name
       }
     }
-    return ProviderChoice.None
+    if (hasPending) return ProviderChoice.Pending
+    return firstUnsynced?.let { ProviderChoice.Selected(it) } ?: ProviderChoice.None
   }
 
   fun deserializeProviderOrder(orderString: String): List<String> {
@@ -57,7 +64,10 @@ object LyricsProviderRegistry {
       "BetterLyrics",
       "SimpMusic",
       "LrcLib",
+      "Musixmatch",
+      "NetEase",
       "Kugou",
+      "Genius",
       "YouTubeSubtitle",
       "YouTubeMusic",
     )
@@ -74,6 +84,9 @@ object LyricsProviderRegistry {
       PreferredLyricsProvider.YOULYPLUS -> "YouLyPlus"
       PreferredLyricsProvider.PAXSENIX -> "Paxsenix"
       PreferredLyricsProvider.UNISON -> "Unison"
+      PreferredLyricsProvider.MUSIXMATCH -> "Musixmatch"
+      PreferredLyricsProvider.NETEASE -> "NetEase"
+      PreferredLyricsProvider.GENIUS -> "Genius"
     }
 
   fun getDisplayName(name: String): String =
@@ -84,7 +97,10 @@ object LyricsProviderRegistry {
       "Unison" -> "Unison"
       "SimpMusic" -> "SimpMusic"
       "LrcLib" -> "LrcLib"
+      "Musixmatch" -> "Musixmatch"
+      "NetEase" -> "NetEase"
       "Kugou" -> "KuGou"
+      "Genius" -> "Genius"
       "YouTubeSubtitle" -> "YouTube Subtitle"
       "YouTubeMusic" -> "YouTube Music"
       else -> name

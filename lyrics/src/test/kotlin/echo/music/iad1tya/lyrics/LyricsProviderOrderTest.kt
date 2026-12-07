@@ -24,6 +24,9 @@ class LyricsProviderOrderTest {
         "Unison",
         "BetterLyrics",
         "SimpMusic",
+        "Musixmatch",
+        "NetEase",
+        "Genius",
         "YouTubeSubtitle",
         "YouTubeMusic",
       ),
@@ -42,7 +45,10 @@ class LyricsProviderOrderTest {
         "Unison",
         "BetterLyrics",
         "SimpMusic",
+        "Musixmatch",
+        "NetEase",
         "Kugou",
+        "Genius",
         "YouTubeSubtitle",
         "YouTubeMusic",
       ),
@@ -61,7 +67,7 @@ class LyricsProviderOrderTest {
   }
 
   @Test
-  fun chooseProviderPrefersEarlierUnsyncedOverLaterSynced() {
+  fun chooseProviderPrefersSyncedOverEarlierUnsynced() {
     val choice =
       LyricsProviderRegistry.chooseProvider(
         listOf("Kugou", "LrcLib"),
@@ -70,7 +76,7 @@ class LyricsProviderOrderTest {
           "LrcLib" to ProviderOutcome.SYNCED,
         ),
       )
-    assertEquals(ProviderChoice.Selected("Kugou"), choice)
+    assertEquals(ProviderChoice.Selected("LrcLib"), choice)
   }
 
   @Test

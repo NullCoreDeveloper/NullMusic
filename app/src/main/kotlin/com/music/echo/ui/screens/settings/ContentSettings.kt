@@ -695,15 +695,15 @@ fun ContentSettings(
         listOf(
           Material3SettingsItem(
             isHighlighted = (highlightKey == "Blocked Artists"),
-            title = { Text("Blocked Artists") },
-            description = { Text("Manage hidden artists") },
+            title = { Text(stringResource(R.string.ui_blocked_artists)) },
+            description = { Text(stringResource(R.string.ui_blocked_artists_desc)) },
             customIcon = { Icon(Icons.Default.Block, null) },
             onClick = { navController.navigate("blocked_artists") },
           ),
           Material3SettingsItem(
             isHighlighted = (highlightKey == "Disliked Songs"),
-            title = { Text("Disliked Songs") },
-            description = { Text("Manage disliked songs") },
+            title = { Text(stringResource(R.string.ui_disliked_songs)) },
+            description = { Text(stringResource(R.string.ui_disliked_songs_desc)) },
             customIcon = {
               Icon(painter = painterResource(R.drawable.thumb_down), contentDescription = null)
             },
@@ -720,7 +720,7 @@ fun ContentSettings(
           Material3SettingsItem(
             isHighlighted = (highlightKey == "Force Opus Audio"),
             icon = painterResource(R.drawable.music_note),
-            title = { Text("Force Opus Audio (itag 251)") },
+            title = { Text(stringResource(R.string.ui_force_opus)) },
             description = {
               Text(
                 "Force WebM/Opus streaming. Halves data usage and buffers 2x faster, but may lower raw bitrate.",
@@ -745,9 +745,9 @@ fun ContentSettings(
           Material3SettingsItem(
             isHighlighted = (highlightKey == "Enable HTTP/3 (Cronet)"),
             icon = painterResource(R.drawable.speed),
-            title = { Text("Enable HTTP/3 (Cronet)") },
+            title = { Text(stringResource(R.string.ui_enable_cronet)) },
             description = {
-              Text("Use QUIC over UDP for zero-latency streaming (Restart required)")
+              Text(stringResource(R.string.ui_enable_cronet_desc))
             },
             trailingContent = {
               Switch(
@@ -796,7 +796,7 @@ fun ContentSettings(
           Material3SettingsItem(
             isHighlighted = (highlightKey == "Suggestions Region"),
             icon = painterResource(R.drawable.globe_location_pin),
-            title = { Text("Suggestions Region") },
+            title = { Text(stringResource(R.string.ui_suggestions_region)) },
             description = {
               Text(SuggestionRegionSlugToName.getOrElse(suggestionRegion) { "Global Charts" })
             },

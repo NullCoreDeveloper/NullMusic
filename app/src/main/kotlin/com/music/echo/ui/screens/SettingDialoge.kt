@@ -17,6 +17,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -135,8 +136,8 @@ fun SettingDialoge(
             )
             add(
               Material3SettingsItem(
-                title = { Text("Extensions") },
-                description = { Text("Manage third-party content plugins") },
+                title = { Text(stringResource(R.string.ui_extensions)) },
+                description = { Text(stringResource(R.string.ui_extensions_desc)) },
                 icon =
                   androidx.compose.ui.res.painterResource(echo.music.iad1tya.R.drawable.extension),
                 onClick = {
@@ -149,7 +150,7 @@ fun SettingDialoge(
               Material3SettingsItem(
                 title = {
                   Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Echo Wrapped")
+                    Text(stringResource(R.string.ui_echo_wrapped))
                     Spacer(Modifier.width(8.dp))
                     Surface(
                       color = MaterialTheme.colorScheme.primaryContainer,
@@ -168,7 +169,7 @@ fun SettingDialoge(
                     }
                   }
                 },
-                description = { Text("Your year in sound & personal music recap") },
+                description = { Text(stringResource(R.string.ui_echo_wrapped_desc)) },
                 icon = painterResource(R.drawable.ic_echo_wrapped),
                 onClick = {
                   onDismissRequest()
@@ -186,7 +187,7 @@ fun SettingDialoge(
           items =
             listOf(
               Material3SettingsItem(
-                title = { Text("Use Account for Browsing") },
+                title = { Text(stringResource(R.string.ui_use_account_browsing)) },
                 icon = painterResource(R.drawable.add_circle),
                 trailingContent = {
                   Switch(
@@ -212,7 +213,7 @@ fun SettingDialoge(
                 },
               ),
               Material3SettingsItem(
-                title = { Text("YouTube Music Sync") },
+                title = { Text(stringResource(R.string.ui_ytm_sync)) },
                 icon = painterResource(R.drawable.cached),
                 trailingContent = {
                   Switch(
@@ -251,12 +252,12 @@ fun SettingDialoge(
               },
             ),
             Material3SettingsItem(
-              title = { Text("Import from Yandex") },
+              title = { Text(stringResource(R.string.ui_import_yandex)) },
               icon = painterResource(R.drawable.download),
               onClick = { showYandexDialog = true },
             ),
             Material3SettingsItem(
-              title = { Text("About") },
+              title = { Text(stringResource(R.string.about)) },
               icon = painterResource(R.drawable.info),
               trailingContent = {
                 Text(

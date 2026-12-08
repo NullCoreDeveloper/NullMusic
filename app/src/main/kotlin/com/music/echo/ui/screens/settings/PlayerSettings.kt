@@ -397,7 +397,7 @@ fun PlayerSettings(
             Material3SettingsItem(
               isHighlighted = (highlightKey == "Data Saver Mode (Beta)"),
               icon = painterResource(R.drawable.offline),
-              title = { Text("Data Saver Mode (Beta)") },
+              title = { Text(stringResource(R.string.ui_data_saver_beta)) },
               description = {
                 Text(
                   "Disable lyrics, videos, preloading, background syncs, and force Opus audio to save data.",
@@ -493,8 +493,8 @@ fun PlayerSettings(
             Material3SettingsItem(
               isHighlighted = (highlightKey == "Download with metadata"),
               icon = painterResource(R.drawable.download),
-              title = { Text("Download with metadata") },
-              description = { Text("Downloads lyrics when downloading a song") },
+              title = { Text(stringResource(R.string.ui_download_with_metadata)) },
+              description = { Text(stringResource(R.string.ui_download_with_metadata_desc)) },
               trailingContent = {
                 Switch(
                   checked = downloadWithMetadata,
@@ -550,7 +550,7 @@ fun PlayerSettings(
             Material3SettingsItem(
               isHighlighted = false,
               icon = painterResource(R.drawable.tune),
-              title = { Text("Playback Engine") },
+              title = { Text(stringResource(R.string.ui_playback_engine)) },
               description = {
                 Text(
                   when (playbackEngine) {
@@ -728,8 +728,8 @@ fun PlayerSettings(
             Material3SettingsItem(
               isHighlighted = (highlightKey == "Bit-Perfect USB-DAC"),
               icon = painterResource(R.drawable.volume_up),
-              title = { Text("Bit-Perfect USB-DAC Output") },
-              description = { Text("Direct UAC1/UAC2 driver bypassing Android OS mixer") },
+              title = { Text(stringResource(R.string.ui_bit_perfect_usb_dac)) },
+              description = { Text(stringResource(R.string.ui_bit_perfect_usb_dac_desc)) },
               trailingContent = {
                 Switch(
                   checked = enableBitPerfectUsbDac,
@@ -977,8 +977,8 @@ fun PlayerSettings(
             Material3SettingsItem(
               isHighlighted = (highlightKey == "Preload Next Song"),
               icon = painterResource(R.drawable.skip_next),
-              title = { Text("Preload Next Song") },
-              description = { Text("Cache the next song for gapless playback") },
+              title = { Text(stringResource(R.string.ui_preload_next_song)) },
+              description = { Text(stringResource(R.string.ui_preload_next_song_desc)) },
               trailingContent = {
                 Switch(
                   checked = preloadNextSongEnabled,
@@ -1004,7 +1004,7 @@ fun PlayerSettings(
               Material3SettingsItem(
                 isHighlighted = (highlightKey == "Preload Limit"),
                 icon = painterResource(R.drawable.library_music),
-                title = { Text("Preload Limit") },
+                title = { Text(stringResource(R.string.ui_preload_limit)) },
                 description = {
                   Slider(
                     value = preloadNextSongLimit.toFloat(),
@@ -1021,8 +1021,8 @@ fun PlayerSettings(
               Material3SettingsItem(
                 isHighlighted = (highlightKey == "Preload Lyrics"),
                 icon = painterResource(R.drawable.queue_music),
-                title = { Text("Preload Lyrics") },
-                description = { Text("Also cache lyrics for the preloaded songs") },
+                title = { Text(stringResource(R.string.ui_preload_lyrics)) },
+                description = { Text(stringResource(R.string.ui_preload_lyrics_desc)) },
                 trailingContent = {
                   Switch(
                     checked = preloadLyricsEnabled,
@@ -1484,7 +1484,7 @@ fun PlayerSettings(
             isHighlighted = (highlightKey == stringResource(R.string.export_desc)),
             icon = painterResource(R.drawable.file_export),
             title = { Text(stringResource(R.string.export_desc)) },
-            description = { Text("Show 'Export as MP3' in menus") },
+            description = { Text(stringResource(R.string.ui_show_export_mp3)) },
             trailingContent = {
               Switch(
                 checked = enableExportAsMp3,

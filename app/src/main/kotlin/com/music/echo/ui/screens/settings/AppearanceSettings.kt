@@ -1121,8 +1121,8 @@ fun AppearanceSettings(
             Material3SettingsItem(
               isHighlighted = (highlightKey == stringResource(R.string.legacy_icon)),
               icon = painterResource(R.drawable.grid_view),
-              title = { Text("App Icon") },
-              description = { Text("Choose your launcher icon") },
+              title = { Text(stringResource(R.string.ui_app_icon)) },
+              description = { Text(stringResource(R.string.ui_app_icon_desc)) },
               onClick = { navController.navigate("settings/appearance/app_icon") },
             ),
           )
@@ -1265,7 +1265,7 @@ fun AppearanceSettings(
           Material3SettingsItem(
             isHighlighted = (highlightKey == "Apple Music Inspired"),
             icon = painterResource(R.drawable.apple_music_me),
-            title = { Text("Apple Music Inspired") },
+            title = { Text(stringResource(R.string.ui_apple_music_inspired)) },
             trailingContent = {
               Switch(
                 checked = !useNewPlayerDesign,
@@ -1299,8 +1299,8 @@ fun AppearanceSettings(
             Material3SettingsItem(
               isHighlighted = (highlightKey == "Hide volume slider"),
               icon = painterResource(R.drawable.linear_scale),
-              title = { Text("Hide volume slider") },
-              description = { Text("Hide the volume slider on the Apple Music player") },
+              title = { Text(stringResource(R.string.ui_hide_volume_slider)) },
+              description = { Text(stringResource(R.string.ui_hide_volume_slider_desc)) },
               trailingContent = {
                 Switch(
                   checked = hidePlayerSlider,
@@ -1555,8 +1555,8 @@ fun AppearanceSettings(
           Material3SettingsItem(
             isHighlighted = (highlightKey == "Show codec on player"),
             icon = painterResource(R.drawable.info),
-            title = { Text("Show codec on player") },
-            description = { Text("Display audio codec information below the timeline") },
+            title = { Text(stringResource(R.string.ui_show_codec_on_player)) },
+            description = { Text(stringResource(R.string.ui_show_codec_on_player_desc)) },
             trailingContent = {
               Switch(
                 checked = showCodecOnPlayer,

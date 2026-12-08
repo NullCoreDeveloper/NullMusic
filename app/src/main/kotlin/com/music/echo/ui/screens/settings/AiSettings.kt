@@ -591,9 +591,9 @@ fun AiSettings(
 
   if (showModelProviderDialog) {
     TextFieldDialog(
-      title = { Text("Model Provider (Routing)") },
+      title = { Text(stringResource(R.string.ui_model_provider_routing)) },
       icon = { Icon(painterResource(R.drawable.tune), null) },
-      placeholder = { Text("DeepInfra, Together (empty = Auto)") },
+      placeholder = { Text(stringResource(R.string.ui_model_provider_routing_hint)) },
       initialTextFieldValue = TextFieldValue(text = aiModelProvider),
       isInputValid = { true },
       onDone = {
@@ -772,7 +772,7 @@ fun AiSettings(
               add(
                 Material3SettingsItem(
                   icon = painterResource(R.drawable.tune),
-                  title = { Text("Model Provider") },
+                  title = { Text(stringResource(R.string.ui_model_provider)) },
                   description = {
                     Text(aiModelProvider.ifBlank { "Auto" })
                   },
@@ -796,7 +796,7 @@ fun AiSettings(
           add(
             Material3SettingsItem(
               icon = painterResource(R.drawable.network_node),
-              title = { Text("Test Connection") },
+              title = { Text(stringResource(R.string.ui_test_connection)) },
               description = {
                 Text(
                   when {
@@ -951,8 +951,8 @@ fun AiSettings(
               icon = painterResource(R.drawable.tast),
               tintIcon = false,
               iconShape = androidx.compose.foundation.shape.CircleShape,
-              title = { Text("Create from Taste") },
-              description = { Text("Daily update of a playlist from your taste history") },
+              title = { Text(stringResource(R.string.ui_create_from_taste)) },
+              description = { Text(stringResource(R.string.ui_create_from_taste_desc)) },
               trailingContent = {
                 Switch(
                   checked = createFromTasteDaily,

@@ -157,8 +157,8 @@ fun SettingsScreen(
           Material3SettingsItem(
             isHighlighted = (highlightKey == "Echo Connect"),
             icon = painterResource(R.drawable.ic_echo_connect),
-            title = { Text("Echo Connect") },
-            description = { Text("Pair with Desktop, sync account, playlists & playback") },
+            title = { Text(stringResource(R.string.ui_echo_connect)) },
+            description = { Text(stringResource(R.string.ui_echo_connect_desc)) },
             onClick = { navController.navigate("settings/echo_connect") },
           ),
         )
@@ -209,8 +209,8 @@ fun SettingsScreen(
         add(
           Material3SettingsItem(
             icon = painterResource(echo.music.iad1tya.R.drawable.ic_echo_wrapped),
-            title = { Text("Echo Wrapped") },
-            description = { Text("Your year in sound & personal music recap") },
+            title = { Text(stringResource(R.string.ui_echo_wrapped)) },
+            description = { Text(stringResource(R.string.ui_echo_wrapped_desc)) },
             onClick = { navController.navigate("wrapped") },
           ),
         )
@@ -363,8 +363,8 @@ fun SettingsScreen(
             Material3SettingsItem(
               isHighlighted = (highlightKey == "supported links"),
               icon = painterResource(R.drawable.link),
-              title = { Text("Supported Links") },
-              description = { Text("App linking settings") },
+              title = { Text(stringResource(R.string.ui_supported_links)) },
+              description = { Text(stringResource(R.string.ui_supported_links_desc)) },
               onClick = {
                 try {
                   val intent =

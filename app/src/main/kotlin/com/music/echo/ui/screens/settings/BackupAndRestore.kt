@@ -154,8 +154,8 @@ fun BackupAndRestore(
             items =
               listOf(
                 Material3SettingsItem(
-                  title = { Text("Local Backup") },
-                  description = { Text("Create a manual zip backup of your data") },
+                  title = { Text(stringResource(R.string.ui_local_backup)) },
+                  description = { Text(stringResource(R.string.ui_local_backup_desc)) },
                   icon = painterResource(R.drawable.backup),
                   onClick = {
                     val formatter = DateTimeFormatter.ofPattern("yyyyMMddHHmmss")
@@ -168,13 +168,13 @@ fun BackupAndRestore(
                   },
                 ),
                 Material3SettingsItem(
-                  title = { Text("Import") },
-                  description = { Text("Restore data from backups or other sources") },
+                  title = { Text(stringResource(R.string.ui_import_title)) },
+                  description = { Text(stringResource(R.string.ui_import_desc)) },
                   icon = painterResource(R.drawable.restore),
                   onClick = { currentScreen = BackupSubScreen.IMPORT },
                 ),
                 Material3SettingsItem(
-                  title = { Text("Import from Spotify") },
+                  title = { Text(stringResource(R.string.import_from_spotify)) },
                   description = { Text(stringResource(R.string.spotify_import_desc)) },
                   icon = painterResource(R.drawable.ic_spotify),
                   onClick = { navController.navigate("settings/spotify_import") },
@@ -191,19 +191,19 @@ fun BackupAndRestore(
             items =
               listOf(
                 Material3SettingsItem(
-                  title = { Text("Import from local file") },
+                  title = { Text(stringResource(R.string.ui_import_local_file)) },
                   icon = painterResource(R.drawable.restore),
                   onClick = {
                     restoreLauncher.launchSafely(arrayOf("application/octet-stream"), context)
                   },
                 ),
                 Material3SettingsItem(
-                  title = { Text("Import 'm3u' Playlist") },
+                  title = { Text(stringResource(R.string.ui_import_m3u)) },
                   icon = painterResource(R.drawable.playlist_add),
                   onClick = { importM3uLauncherOnline.launchSafely(arrayOf("audio/*"), context) },
                 ),
                 Material3SettingsItem(
-                  title = { Text("Import 'csv' Playlist") },
+                  title = { Text(stringResource(R.string.ui_import_csv)) },
                   icon = painterResource(R.drawable.playlist_add),
                   onClick = {
                     importPlaylistFromCsv.launchSafely(

@@ -1,6 +1,9 @@
 package echo.music.iad1tya.generate
 
+import com.music.innertube.models.Artist
+import com.music.innertube.models.SongItem
 import echo.music.iad1tya.db.entities.SongPlayStatsEntity
+import kotlin.random.Random
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -123,5 +126,48 @@ class LocalTasteScoringTest {
         SongPlayStatsEntity(trackKey = "k", skipCount = 5, totalPlayTimeMs = 60_000L),
       ),
     )
+  }
+
+  @Test
+  fun normalizedVersionTrackKeyCollapsesVariants() {
+    val base = normalizedVersionTrackKey("Blinding Lights", "The Weeknd")
+    assertEquals(base, normalizedVersionTrackKey("Blinding Lights (Official Audio)", "The Weeknd"))
+    assertEquals(base, normalizedVersionTrackKey("Blinding Lights [Slowed + Reverb]", "The Weeknd, Someone"))
+    assertEquals(base, normalizedVersionTrackKey("Blinding Lights - Live at SoFi", "The Weeknd feat. Rosalía"))
+  }
+
+  @Test
+  fun sampleWeightedSeedsReturnsUniqueElements() {
+    val pool =
+      (1..10).map { i ->
+        SongPlayStatsEntity(
+          trackKey = "song$i|artist$i",
+          title = "Song $i",
+          artist = "Artist $i",
+          videoId = "vid$i",
+          totalPlayTimeMs = i * 60_000L,
+          lastPlayedAtMillis = System.currentTimeMillis(),
+        )
+      }
+    val picked = sampleWeightedSeeds(pool, emptySet(), "afternoon", count = 5, random = Random(42))
+    assertEquals(5, picked.size)
+    assertEquals(5, picked.map { it.trackKey }.toSet().size)
+  }
+
+  @Test
+  fun selectDiverseSongsCapsPerArtistAndBackfillsWhenNeeded() {
+    val songs =
+      listOf(
+        SongItem("1", "A1", listOf(Artist("ArtistA", null)), thumbnail = ""),
+        SongItem("2", "A2", listOf(Artist("ArtistA", null)), thumbnail = ""),
+        SongItem("3", "A3", listOf(Artist("ArtistA", null)), thumbnail = ""),
+        SongItem("4", "B1", listOf(Artist("ArtistB", null)), thumbnail = ""),
+        SongItem("5", "C1", listOf(Artist("ArtistC", null)), thumbnail = ""),
+      )
+    val diverse = selectDiverseSongs(songs, count = 4, maxPerArtist = 2)
+    assertEquals(listOf("1", "2", "4", "5"), diverse.map { it.id })
+
+    val backfilled = selectDiverseSongs(songs, count = 5, maxPerArtist = 2)
+    assertEquals(5, backfilled.size)
   }
 }

@@ -3,54 +3,114 @@ package echo.music.iad1tya.ai
 import android.content.Context
 import com.music.innertube.YouTube
 import com.music.innertube.models.SongItem
+import dagger.hilt.EntryPoint
+import dagger.hilt.InstallIn
+import dagger.hilt.android.EntryPointAccessors
+import dagger.hilt.components.SingletonComponent
+import echo.music.iad1tya.api.OpenRouterService
 import echo.music.iad1tya.constants.AiProviderKey
-import echo.music.iad1tya.db.InternalDatabase
+import echo.music.iad1tya.constants.HideExplicitKey
+import echo.music.iad1tya.constants.HideVideoSongsKey
+import echo.music.iad1tya.db.MusicDatabase
 import echo.music.iad1tya.db.entities.PlaylistEntity
 import echo.music.iad1tya.db.entities.PlaylistSongMap
 import echo.music.iad1tya.db.entities.Song
-import echo.music.iad1tya.db.entities.SongEntity
+import echo.music.iad1tya.generate.currentTimeOfDay
+import echo.music.iad1tya.generate.normalizedVersionTrackKey
+import echo.music.iad1tya.generate.passesContentFilters
+import echo.music.iad1tya.models.toMediaMetadata
 import echo.music.iad1tya.utils.dataStore
-import echo.music.iad1tya.utils.get
-import java.time.LocalDateTime
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
+@EntryPoint
+@InstallIn(SingletonComponent::class)
+internal interface AiRecommendationEntryPoint {
+  fun database(): MusicDatabase
+}
+
 object AiRecommendationHelper {
 
   private const val PLAYLIST_NAME = "From your taste by Echo Music"
 
-  suspend fun generateRecommendations(context: Context, onLog: (suspend (String) -> Unit)? = null) =
+  suspend fun generateRecommendations(
+    context: Context,
+    database: MusicDatabase? = null,
+    onLog: (suspend (String) -> Unit)? = null,
+  ): Result<Int> =
     withContext(Dispatchers.IO) {
-      val database = InternalDatabase.newInstance(context)
+      val db =
+        database
+          ?: EntryPointAccessors.fromApplication(
+              context.applicationContext,
+              AiRecommendationEntryPoint::class.java,
+            )
+            .database()
 
       onLog?.invoke("Analyzing your listening history...")
-      // 1. Gather User Taste
-      val topSongs: List<Song> = database.topSongs(20).firstOrNull() ?: emptyList()
+      val prefs = context.dataStore.data.firstOrNull()
+      val hideExplicit = prefs?.get(HideExplicitKey) ?: false
+      val hideVideoSongs = prefs?.get(HideVideoSongsKey) ?: false
+
+      // 1. Gather User Taste + negative signals (skipped/excluded)
+      val topSongs: List<Song> = db.topSongs(20).firstOrNull() ?: emptyList()
       val likedSongs: List<Song> =
-        database.likedSongsByPlayTimeAsc().firstOrNull()?.take(20) ?: emptyList()
+        db.likedSongsByPlayTimeAsc().firstOrNull()?.take(20) ?: emptyList()
 
       if (topSongs.isEmpty() && likedSongs.isEmpty()) {
-        onLog?.invoke("Not enough listening history found.")
-        return@withContext // Not enough data
+        val msg = "Not enough listening history found."
+        onLog?.invoke(msg)
+        return@withContext Result.failure(IllegalStateException(msg))
       }
 
-      val tasteList =
-        (topSongs + likedSongs)
-          .distinctBy { it.song.id }
-          .take(30)
-          .map { songObj ->
-            "${songObj.song.title} by ${songObj.artists.joinToString { artist -> artist.name }}"
+      val favoriteSongs = (topSongs + likedSongs).distinctBy { it.song.id }.take(25)
+      val existingNormKeys =
+        favoriteSongs
+          .map { song ->
+            normalizedVersionTrackKey(
+              song.song.title,
+              song.artists.joinToString { it.name },
+            )
           }
+          .toMutableSet()
+
+      val tasteList =
+        favoriteSongs.map { songObj ->
+          "${songObj.song.title} by ${songObj.artists.joinToString { artist -> artist.name }}"
+        }
+
+      val excludedEntries = runCatching { db.recommendationExclusionDao.getAll() }.getOrDefault(emptyList())
+      val skippedEntries =
+        runCatching { db.songPlayStatsDao.recentlyPlayed(limit = 50) }
+          .getOrDefault(emptyList())
+          .filter { it.skipCount >= 2 && it.totalPlayTimeMs <= 45_000L }
+
+      val avoidList =
+        (excludedEntries.map { "${it.trackName} by ${it.artistName}" } +
+            skippedEntries.map { "${it.title} by ${it.artist}" })
+          .distinct()
+          .take(10)
+
+      excludedEntries.forEach {
+        existingNormKeys.add(normalizedVersionTrackKey(it.trackName, it.artistName))
+      }
+
+      val avoidSection =
+        if (avoidList.isNotEmpty()) {
+          "\nAvoid recommending songs like these (skipped or excluded by user):\n${avoidList.joinToString("\n")}\n"
+        } else {
+          ""
+        }
 
       val prompt =
         """
-            Based on the following list of songs the user likes:
+            Based on the following list of songs the user likes (time of day: ${currentTimeOfDay()}):
             ${tasteList.joinToString("\n")}
-
-            Please recommend 20 similar but different songs.
+            $avoidSection
+            Please recommend 20 similar but different songs NOT already in the list above.
             CRITICAL RULES:
             1. You MUST output ONLY a valid JSON array of objects.
             2. Do NOT include any markdown formatting (like ```json).
@@ -65,10 +125,10 @@ object AiRecommendationHelper {
 
       // 2. Query AI Provider
       onLog?.invoke("Connecting to AI Provider...")
-      val aiProvider = context.dataStore.get(AiProviderKey, "OpenRouter")
+      val aiProvider = prefs?.get(AiProviderKey) ?: "OpenRouter"
+      var lastProviderError: String? = null
       val jsonOutput =
         if (aiProvider == "Puter") {
-          // Future Puter Implementation
           "[]"
         } else {
           val messages =
@@ -84,21 +144,38 @@ object AiRecommendationHelper {
             context = context,
             messages = messages,
             fallbackContent = "[]",
-            onLog = onLog,
-          ) ?: return@withContext
+            onLog = { msg ->
+              lastProviderError = msg
+              onLog?.invoke(msg)
+            },
+          )
+            ?: return@withContext Result.failure(
+              IllegalStateException(lastProviderError ?: "AI request failed"),
+            )
         }
 
-      // Clean output just in case of markdown formatting
-      val cleanJsonStr = jsonOutput.replace("```json", "").replace("```", "").trim()
+      val stripped =
+        OpenRouterService.stripThinkingBlocks(jsonOutput)
+          .replace("```json", "")
+          .replace("```", "")
+          .trim()
+      val arrayStart = stripped.indexOf('[')
+      val arrayEnd = stripped.lastIndexOf(']')
+      val cleanJsonStr =
+        if (arrayStart != -1 && arrayEnd > arrayStart) {
+          stripped.substring(arrayStart, arrayEnd + 1)
+        } else {
+          stripped
+        }
 
       val jsonArray =
         try {
           onLog?.invoke("Parsing AI response...")
           JSONArray(cleanJsonStr)
         } catch (e: Exception) {
-          e.printStackTrace()
-          onLog?.invoke("Failed to parse AI output.")
-          return@withContext
+          val msg = "Failed to parse AI output: ${e.message}"
+          onLog?.invoke(msg)
+          return@withContext Result.failure(IllegalStateException(msg, e))
         }
 
       // 3. Resolve with InnerTube and Save
@@ -111,10 +188,16 @@ object AiRecommendationHelper {
         val title = item.optString("title")
         val artist = item.optString("artist")
         if (title.isNotEmpty()) {
+          val candKey = normalizedVersionTrackKey(title, artist)
+          if (!existingNormKeys.add(candKey)) continue
+
           onLog?.invoke("Searching [${i + 1}/$totalSongs]: $title - $artist")
           val searchQuery = "$title $artist"
           val result = YouTube.search(searchQuery, YouTube.SearchFilter.FILTER_SONG).getOrNull()
-          val topResult = result?.items?.firstOrNull() as? SongItem
+          val topResult =
+            result?.items
+              ?.filterIsInstance<SongItem>()
+              ?.firstOrNull { it.passesContentFilters(hideExplicit, hideVideoSongs) }
           if (topResult != null) {
             resolvedSongs.add(topResult)
           }
@@ -122,44 +205,39 @@ object AiRecommendationHelper {
       }
 
       if (resolvedSongs.isEmpty()) {
-        onLog?.invoke("Failed to find any of the suggested songs.")
-        return@withContext
+        val msg = "Failed to find any of the suggested songs."
+        onLog?.invoke(msg)
+        return@withContext Result.failure(IllegalStateException(msg))
       }
 
       // 4. Update Playlist
       onLog?.invoke("Updating playlist...")
-      var playlist =
-        database
-          .searchPlaylists(PLAYLIST_NAME)
-          .firstOrNull()
-          ?.find { it.playlist.name == PLAYLIST_NAME }
-          ?.playlist
-      if (playlist == null) {
-        playlist =
-          PlaylistEntity(
-            name = PLAYLIST_NAME,
-            bookmarkedAt = java.time.LocalDateTime.now(),
-            isLocal = true,
-            isEditable = true,
-          )
-        database.insert(playlist)
-      } else {
-        // Clear existing songs in playlist
-        database.clearPlaylist(playlist.id)
-      }
+      db.withTransaction {
+        var playlist =
+          db
+            .searchPlaylists(PLAYLIST_NAME)
+            .firstOrNull()
+            ?.find { it.playlist.name == PLAYLIST_NAME }
+            ?.playlist
+        if (playlist == null) {
+          playlist =
+            PlaylistEntity(
+              name = PLAYLIST_NAME,
+              bookmarkedAt = java.time.LocalDateTime.now(),
+              isLocal = true,
+              isEditable = true,
+            )
+          insert(playlist)
+        } else {
+          clearPlaylist(playlist.id)
+        }
 
-      resolvedSongs.forEachIndexed { index, songItem ->
-        val songEntity =
-          SongEntity(
-            id = songItem.id,
-            title = songItem.title,
-            duration = songItem.duration ?: 0,
-            thumbnailUrl = songItem.thumbnail,
+        resolvedSongs.forEachIndexed { index, songItem ->
+          insert(songItem.toMediaMetadata())
+          insert(
+            PlaylistSongMap(playlistId = playlist.id, songId = songItem.id, position = index),
           )
-        database.insert(songEntity)
-        database.insert(
-          PlaylistSongMap(playlistId = playlist.id, songId = songItem.id, position = index),
-        )
+        }
       }
 
       AiLogger.log(
@@ -168,5 +246,6 @@ object AiRecommendationHelper {
         "Generated daily AI recommendations playlist with ${resolvedSongs.size} songs.",
       )
       onLog?.invoke("Done!")
+      Result.success(resolvedSongs.size)
     }
 }

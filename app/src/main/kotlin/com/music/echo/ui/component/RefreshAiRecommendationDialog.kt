@@ -12,6 +12,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import echo.music.iad1tya.LocalDatabase
 import echo.music.iad1tya.R
 import echo.music.iad1tya.ai.AiRecommendationHelper
 import kotlinx.coroutines.Dispatchers
@@ -21,6 +22,7 @@ import kotlinx.coroutines.withContext
 @Composable
 fun RefreshAiRecommendationDialog(onDismiss: () -> Unit) {
   val context = LocalContext.current
+  val database = LocalDatabase.current
   val coroutineScope = rememberCoroutineScope()
 
   var isGenerating by remember { mutableStateOf(true) }
@@ -30,11 +32,21 @@ fun RefreshAiRecommendationDialog(onDismiss: () -> Unit) {
   LaunchedEffect(Unit) {
     coroutineScope.launch {
       try {
-        AiRecommendationHelper.generateRecommendations(
-          context = context,
-          onLog = { log -> withContext(Dispatchers.Main) { generationLog = log } },
-        )
-        withContext(Dispatchers.Main) { onDismiss() }
+        val result =
+          AiRecommendationHelper.generateRecommendations(
+            context = context,
+            database = database,
+            onLog = { log -> withContext(Dispatchers.Main) { generationLog = log } },
+          )
+        withContext(Dispatchers.Main) {
+          result.fold(
+            onSuccess = { onDismiss() },
+            onFailure = { error ->
+              isGenerating = false
+              errorLog = error.message ?: "Failed to generate recommendations"
+            },
+          )
+        }
       } catch (e: Exception) {
         withContext(Dispatchers.Main) {
           isGenerating = false

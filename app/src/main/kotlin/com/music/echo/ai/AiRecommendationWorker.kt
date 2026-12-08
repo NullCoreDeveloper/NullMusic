@@ -9,8 +9,8 @@ class AiRecommendationWorker(appContext: Context, workerParams: WorkerParameters
 
   override suspend fun doWork(): Result {
     return try {
-      AiRecommendationHelper.generateRecommendations(applicationContext)
-      Result.success()
+      val genResult = AiRecommendationHelper.generateRecommendations(applicationContext)
+      if (genResult.isSuccess) Result.success() else Result.retry()
     } catch (e: Exception) {
       e.printStackTrace()
       Result.retry()

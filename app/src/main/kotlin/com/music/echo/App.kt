@@ -7,7 +7,9 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.widget.Toast
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
+import androidx.media3.datasource.cache.SimpleCache
 import androidx.work.Configuration
 import coil3.ImageLoader
 import coil3.PlatformContext
@@ -25,6 +27,8 @@ import com.music.kugou.KuGou
 import dagger.hilt.android.HiltAndroidApp
 import echo.music.iad1tya.constants.*
 import echo.music.iad1tya.di.ApplicationScope
+import echo.music.iad1tya.di.DownloadCache
+import echo.music.iad1tya.di.PlayerCache
 import echo.music.iad1tya.extensions.toEnum
 import echo.music.iad1tya.extensions.toInetSocketAddress
 import echo.music.iad1tya.utils.AppContextHolder
@@ -54,6 +58,8 @@ import timber.log.Timber
 class App : Application(), SingletonImageLoader.Factory, Configuration.Provider {
 
   @Inject @ApplicationScope lateinit var applicationScope: CoroutineScope
+  @Inject @PlayerCache lateinit var playerCacheLazy: dagger.Lazy<SimpleCache>
+  @Inject @DownloadCache lateinit var downloadCacheLazy: dagger.Lazy<SimpleCache>
 
   override val workManagerConfiguration: Configuration
     get() =
@@ -115,7 +121,6 @@ class App : Application(), SingletonImageLoader.Factory, Configuration.Provider 
     }
 
     AppContextHolder.initialize(this)
-    NewEpisodesWorker.schedule(this)
     echo.music.iad1tya.utils.cipher.CipherDeobfuscator.initialize(this)
     echo.music.iad1tya.utils.YTPlayerUtils.initialize()
 
@@ -124,16 +129,23 @@ class App : Application(), SingletonImageLoader.Factory, Configuration.Provider 
     }
 
     applicationScope.launch(Dispatchers.IO) {
+      val settings = dataStore.data.first()
       cachedCoilCacheSize =
-        dataStore.data
-          .map {
-            (try {
-              it[MaxImageCacheSizeKey]
-            } catch (e: Exception) {
-              null
-            }) ?: 512
-          }
-          .first()
+        try {
+          settings[MaxImageCacheSizeKey]
+        } catch (e: Exception) {
+          null
+        } ?: 512
+
+      initializeSettings(settings)
+      NewEpisodesWorker.schedule(this@App)
+      echo.music.iad1tya.utils.InnerTubeXResolver.init(this@App)
+      observeSettingsChanges()
+
+      // Pre-warm ExoPlayer and download SimpleCache instances off the main thread so the first
+      // access from DownloadUtil or MusicService doesn't index cache directories on UI.
+      runCatching { playerCacheLazy.get() }
+      runCatching { downloadCacheLazy.get() }
     }
 
     applicationScope.launch(Dispatchers.IO) {
@@ -145,17 +157,9 @@ class App : Application(), SingletonImageLoader.Factory, Configuration.Provider 
         // Ignore
       }
     }
-
-    applicationScope.launch {
-      initializeSettings()
-
-      echo.music.iad1tya.utils.InnerTubeXResolver.init(this@App)
-      observeSettingsChanges()
-    }
   }
 
-  private suspend fun initializeSettings() {
-    val settings = dataStore.data.first()
+  private suspend fun initializeSettings(settings: Preferences) {
     val locale = Locale.getDefault()
     val languageTag = locale.language
 
@@ -363,7 +367,7 @@ class App : Application(), SingletonImageLoader.Factory, Configuration.Provider 
   override fun newImageLoader(context: PlatformContext): ImageLoader {
     val cacheSize =
       cachedCoilCacheSize
-        ?: runBlocking {
+        ?: runBlocking(Dispatchers.IO) {
           dataStore.data
             .map {
               (try {
@@ -373,6 +377,7 @@ class App : Application(), SingletonImageLoader.Factory, Configuration.Provider 
               }) ?: 512
             }
             .first()
+            .also { cachedCoilCacheSize = it }
         }
     return ImageLoader.Builder(this)
       .apply {

@@ -4,7 +4,11 @@ import android.content.Context
 import android.net.Uri
 import android.os.SystemClock
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -18,6 +22,8 @@ import timber.log.Timber
  */
 object CipherDeobfuscator {
   private const val TAG = "Metrolist_CipherDeobfusc"
+  private val initScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+  @Volatile private var configInitDeferred = CompletableDeferred<Unit>()
 
   lateinit var appContext: Context
     private set
@@ -25,20 +31,31 @@ object CipherDeobfuscator {
   fun initialize(context: Context) {
     Timber.tag(TAG).d("CipherDeobfuscator initializing...")
     appContext = context.applicationContext
-    // Load the player-config table (bundled asset + last-good cached remote overlay) so
-    // configs exist before any lookup, then kick a non-blocking TTL-gated refresh against
-    // the remote config file. Order is load-bearing: synchronous load first, async refresh after.
-    Timber.tag(TAG).d("Initializing PlayerConfigStore (bundled + cached overlay)...")
-    PlayerConfigStore.initialize(appContext)
-    Timber.tag(TAG)
-      .d(
-        "Known config hashes after init: ${PlayerConfigStore.knownHashes().sorted().joinToString()}",
-      )
-    PlayerConfigStore.scheduleStartupRefresh()
-    // Cosmetic "cipher support added" dates for the song-details sheet — pulled purely from a
-    // remote file and decoupled from the decipher path (any failure just yields an unknown date).
-    PlayerDatesStore.initialize(appContext)
-    Timber.tag(TAG).d("CipherDeobfuscator initialized")
+    val deferred = CompletableDeferred<Unit>()
+    configInitDeferred = deferred
+    initScope.launch {
+      try {
+        // Load the player-config table (bundled asset + last-good cached remote overlay) off the
+        // main thread so cold start does not stall on disk/JSON parsing. Callers await [deferred].
+        Timber.tag(TAG).d("Initializing PlayerConfigStore (bundled + cached overlay)...")
+        PlayerConfigStore.initialize(appContext)
+        Timber.tag(TAG)
+          .d(
+            "Known config hashes after init: ${PlayerConfigStore.knownHashes().sorted().joinToString()}",
+          )
+        PlayerConfigStore.scheduleStartupRefresh()
+        // Cosmetic "cipher support added" dates for the song-details sheet — pulled purely from a
+        // remote file and decoupled from the decipher path (any failure just yields an unknown date).
+        PlayerDatesStore.initialize(appContext)
+        Timber.tag(TAG).d("CipherDeobfuscator initialized")
+      } finally {
+        deferred.complete(Unit)
+      }
+    }
+  }
+
+  private suspend fun awaitConfigInitialized() {
+    configInitDeferred.await()
   }
 
   private var cipherWebView: CipherWebView? = null
@@ -78,6 +95,7 @@ object CipherDeobfuscator {
    * CDN 403s.
    */
   suspend fun signatureTimestamp(): Int? {
+    awaitConfigInitialized()
     Timber.tag(TAG).d("Resolving cipher player signatureTimestamp...")
     val (playerJs, hash) =
       PlayerJsFetcher.getPlayerJs(forceRefresh = false)
@@ -97,6 +115,7 @@ object CipherDeobfuscator {
    * failure the WebView is simply created lazily on first use.
    */
   suspend fun prewarm() {
+    awaitConfigInitialized()
     Timber.tag(TAG).d("Prewarming cipher WebView...")
     deobfuscateMutex.withLock {
       try {
@@ -119,8 +138,9 @@ object CipherDeobfuscator {
    *
    * Returns the full URL with deobfuscated signature, or null if failed.
    */
-  suspend fun deobfuscateStreamUrl(signatureCipher: String, videoId: String): String? =
-    deobfuscateMutex.withLock {
+  suspend fun deobfuscateStreamUrl(signatureCipher: String, videoId: String): String? {
+    awaitConfigInitialized()
+    return deobfuscateMutex.withLock {
       try {
         deobfuscateInternal(signatureCipher, videoId, isRetry = false)?.also {
           rendererRecoveryPolicy.onSuccess()
@@ -151,6 +171,7 @@ object CipherDeobfuscator {
         }
       }
     }
+  }
 
   /**
    * Called when a deciphered stream URL was rejected by the CDN (e.g. a WEB_REMIX 403). A wrong
@@ -224,24 +245,27 @@ object CipherDeobfuscator {
    * IMPORTANT: This must be called for WEB_REMIX, WEB, WEB_CREATOR, TVHTML5 clients and for
    * privately owned tracks (uploaded songs).
    */
-  suspend fun transformNParamInUrl(url: String): String = deobfuscateMutex.withLock {
-    // Hold the same mutex as deobfuscateStreamUrl/prewarm: the shared CipherWebView has
-    // single-shot continuation slots, so sig deciphering, n-transform, and warm-up must never
-    // touch it concurrently (concurrent calls would clobber each other's WebView state).
-    Timber.tag(TAG).d("=== N-TRANSFORM URL ===")
-    Timber.tag(TAG).d("Input URL length: ${url.length}")
-    Timber.tag(TAG).d("Input URL preview: ${url.take(100)}...")
+  suspend fun transformNParamInUrl(url: String): String {
+    awaitConfigInitialized()
+    return deobfuscateMutex.withLock {
+      // Hold the same mutex as deobfuscateStreamUrl/prewarm: the shared CipherWebView has
+      // single-shot continuation slots, so sig deciphering, n-transform, and warm-up must never
+      // touch it concurrently (concurrent calls would clobber each other's WebView state).
+      Timber.tag(TAG).d("=== N-TRANSFORM URL ===")
+      Timber.tag(TAG).d("Input URL length: ${url.length}")
+      Timber.tag(TAG).d("Input URL preview: ${url.take(100)}...")
 
-    try {
-      transformNInternal(url)
-    } catch (e: CancellationException) {
-      throw e // request superseded/cancelled — propagate rather than masking as a no-op transform
-    } catch (e: CipherRendererGoneException) {
-      onRendererGone(e, "n-transform")
-      url
-    } catch (e: Exception) {
-      Timber.tag(TAG).e(e, "N-transform failed, returning original URL: ${e.message}")
-      url
+      try {
+        transformNInternal(url)
+      } catch (e: CancellationException) {
+        throw e // request superseded/cancelled — propagate rather than masking as a no-op transform
+      } catch (e: CipherRendererGoneException) {
+        onRendererGone(e, "n-transform")
+        url
+      } catch (e: Exception) {
+        Timber.tag(TAG).e(e, "N-transform failed, returning original URL: ${e.message}")
+        url
+      }
     }
   }
 

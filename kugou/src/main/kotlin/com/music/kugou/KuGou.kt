@@ -71,7 +71,11 @@ object KuGou {
   ) {
     val keyword = generateKeyword(title, artist, album)
     searchSongs(keyword).data.info.forEach {
-      if (duration == -1 || abs(it.duration - duration) <= DURATION_TOLERANCE) {
+      val infoTitle = it.songname.ifBlank { it.filename }
+      if (
+        (duration == -1 || abs(it.duration - duration) <= DURATION_TOLERANCE) &&
+          isMetadataMatch(keyword.title, keyword.artist, infoTitle, it.singername)
+      ) {
         searchLyricsByHash(it.hash).candidates.firstOrNull()?.let { candidate ->
           Base64.Default.decode(downloadLyrics(candidate.id, candidate.accesskey).content)
             .decodeToString()
@@ -81,24 +85,68 @@ object KuGou {
       }
     }
     searchLyricsByKeyword(keyword, duration).candidates.forEach { candidate ->
-      Base64.Default.decode(downloadLyrics(candidate.id, candidate.accesskey).content)
-        .decodeToString()
-        .normalize()
-        .let(callback)
+      if (isMetadataMatch(keyword.title, keyword.artist, candidate.song, candidate.singer)) {
+        Base64.Default.decode(downloadLyrics(candidate.id, candidate.accesskey).content)
+          .decodeToString()
+          .normalize()
+          .let(callback)
+      }
     }
   }
 
   suspend fun getLyricsCandidate(keyword: Keyword, duration: Int): SearchLyricsResponse.Candidate? {
     searchSongs(keyword).data.info.forEach { song ->
+      val songTitle = song.songname.ifBlank { song.filename }
       if (
-        duration == -1 || abs(song.duration - duration) <= DURATION_TOLERANCE
+        (duration == -1 || abs(song.duration - duration) <= DURATION_TOLERANCE) &&
+          isMetadataMatch(keyword.title, keyword.artist, songTitle, song.singername)
       ) { // if duration == -1, we don't care duration
         val candidate = searchLyricsByHash(song.hash).candidates.firstOrNull()
         if (candidate != null) return candidate
       }
     }
-    return searchLyricsByKeyword(keyword, duration).candidates.firstOrNull()
+    return searchLyricsByKeyword(keyword, duration).candidates.firstOrNull { candidate ->
+      isMetadataMatch(keyword.title, keyword.artist, candidate.song, candidate.singer)
+    }
   }
+
+  private fun isMetadataMatch(
+    targetTitle: String,
+    targetArtist: String,
+    candidateTitle: String,
+    candidateArtist: String,
+  ): Boolean {
+    val normCandTitle = normalizeText(candidateTitle)
+    val normTargetTitle = normalizeText(targetTitle)
+    if (normCandTitle.isBlank() || normTargetTitle.isBlank()) return false
+
+    val titleMatches =
+      if (normCandTitle.contains(normTargetTitle) || normTargetTitle.contains(normCandTitle)) {
+        true
+      } else {
+        val tokens = normTargetTitle.split(" ").filter { it.length >= 2 }
+        tokens.isNotEmpty() && tokens.count { normCandTitle.contains(it) } * 2 >= tokens.size
+      }
+    if (!titleMatches) return false
+
+    val normCandArtist = normalizeText(candidateArtist)
+    val normTargetArtist = normalizeText(targetArtist)
+    if (normTargetArtist.isBlank() || normCandArtist.isBlank()) return true
+
+    if (normCandArtist.contains(normTargetArtist) || normTargetArtist.contains(normCandArtist)) {
+      return true
+    }
+    val artistTokens = normTargetArtist.split(" ").filter { it.length >= 2 }
+    return artistTokens.isEmpty() ||
+      artistTokens.any { normCandArtist.contains(it) || normCandTitle.contains(it) }
+  }
+
+  private fun normalizeText(text: String): String =
+    text
+      .lowercase()
+      .replace(Regex("""[^\p{L}\p{N}\s]"""), " ")
+      .replace(Regex("""\s+"""), " ")
+      .trim()
 
   suspend fun searchSongs(keyword: Keyword) =
     client

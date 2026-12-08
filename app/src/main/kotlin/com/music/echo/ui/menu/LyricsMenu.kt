@@ -478,6 +478,24 @@ fun LyricsMenu(
               if (hasTranslations || autoTranslate) {
                 add(
                   Material3MenuItemData(
+                    title = { Text("Перевести заново") },
+                    icon = {
+                      Icon(
+                        painter = painterResource(R.drawable.cached),
+                        contentDescription = null,
+                      )
+                    },
+                    onClick = {
+                      LyricsTranslationHelper.requestRetranslation(
+                        lyricsEntity = lyricsProvider(),
+                        database = database,
+                      )
+                      onDismiss()
+                    },
+                  ),
+                )
+                add(
+                  Material3MenuItemData(
                     title = { Text(translationDisplayMode.displayLabel()) },
                     icon = {
                       Icon(

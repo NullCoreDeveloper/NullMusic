@@ -48,6 +48,10 @@ constructor(
   private val fetchScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
   private var currentLyricsJob: Job? = null
 
+  fun invalidateCache(mediaId: String) {
+    cache.remove(mediaId)
+  }
+
   suspend fun getLyrics(mediaMetadata: MediaMetadata): LyricsWithProvider {
     currentLyricsJob?.cancel()
 

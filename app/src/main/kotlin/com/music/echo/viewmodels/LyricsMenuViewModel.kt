@@ -87,6 +87,9 @@ constructor(
     mediaMetadata: MediaMetadata,
     lyricsEntity: LyricsEntity?,
   ) {
+    lyricsHelper.invalidateCache(mediaMetadata.id)
+    echo.music.iad1tya.lyrics.LyricsTranslationHelper.cancelTranslation()
+    echo.music.iad1tya.lyrics.LyricsTranslationHelper.triggerClearTranslations()
     database.query {
       lyricsEntity?.let(::delete)
       val lyricsWithProvider = runBlocking { lyricsHelper.getLyrics(mediaMetadata) }

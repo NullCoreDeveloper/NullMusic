@@ -39,11 +39,13 @@ object NetEaseLyricsProvider : LyricsProvider {
     }
     if (songs.isEmpty()) throw IllegalStateException("No matching NetEase song")
 
-    val bestSongId =
+    val bestSong =
       songs
-        .sortedByDescending { song -> scoreCandidate(song, trackTitle, trackArtist, duration) }
-        .first()
-        .optLong("id", -1L)
+        .map { song -> song to scoreCandidate(song, trackTitle, trackArtist, duration) }
+        .filter { it.second >= 35 }
+        .maxByOrNull { it.second }
+        ?.first ?: throw IllegalStateException("No confident NetEase song match")
+    val bestSongId = bestSong.optLong("id", -1L)
     if (bestSongId <= 0L) throw IllegalStateException("Invalid NetEase song id")
 
     val lyricRaw =

@@ -201,6 +201,8 @@ fun Lyrics(
   val configuration = LocalWindowInfo.current
   val listenTogetherManager = LocalListenTogetherManager.current
   val isGuest = listenTogetherManager?.isGuestPlaybackRestricted == true
+  val lyricsMenuViewModel: echo.music.iad1tya.viewmodels.LyricsMenuViewModel =
+    androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel()
 
   val lyricsTextPosition by rememberEnumPreference(LyricsTextPositionKey, LyricsPosition.LEFT)
   val changeLyrics by rememberPreference(LyricsClickKey, true)
@@ -443,18 +445,25 @@ fun Lyrics(
   }
 
   LaunchedEffect(translationStatus) {
-    if (translationStatus !is LyricsTranslationHelper.TranslationStatus.Idle) {
-      showTranslationBanner = true
-      kotlinx.coroutines.delay(3000)
-      showTranslationBanner = false
-      if (
-        translationStatus is LyricsTranslationHelper.TranslationStatus.Error ||
-          translationStatus is LyricsTranslationHelper.TranslationStatus.Success
-      ) {
+    when (translationStatus) {
+      is LyricsTranslationHelper.TranslationStatus.Translating -> {
+        showTranslationBanner = true
+      }
+      is LyricsTranslationHelper.TranslationStatus.Success -> {
+        showTranslationBanner = true
+        kotlinx.coroutines.delay(2500)
+        showTranslationBanner = false
         LyricsTranslationHelper.resetStatus()
       }
-    } else {
-      showTranslationBanner = false
+      is LyricsTranslationHelper.TranslationStatus.Error -> {
+        showTranslationBanner = true
+        kotlinx.coroutines.delay(5000)
+        showTranslationBanner = false
+        LyricsTranslationHelper.resetStatus()
+      }
+      is LyricsTranslationHelper.TranslationStatus.Idle -> {
+        showTranslationBanner = false
+      }
     }
   }
 
@@ -1130,6 +1139,56 @@ fun Lyrics(
             Spacer(modifier = Modifier.width(8.dp))
             Text(text = stringResource(R.string.share))
           }
+        }
+      }
+    }
+
+    if (!compact && !isSelectionModeActive) {
+      val isAiReadyNow =
+        echo.music.iad1tya.api.OpenRouterService.isProviderConfigured(
+          provider = aiProvider,
+          openRouterApiKey = openRouterApiKey,
+          deeplApiKey = deeplApiKey,
+        )
+      Row(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 16.dp),
+      ) {
+        if (isAiReadyNow && lines.isNotEmpty()) {
+          androidx.compose.material3.FilledTonalIconButton(
+            onClick = {
+              LyricsTranslationHelper.requestRetranslation(
+                lyricsEntity = lyricsEntity,
+                database = database,
+                lyrics = lines,
+                targetLanguage = translateLanguage,
+                mode = translateMode,
+              )
+            },
+            modifier = Modifier.size(40.dp).alpha(0.85f),
+          ) {
+            Icon(
+              painter = painterResource(id = R.drawable.translate),
+              contentDescription = "Перевести заново",
+              modifier = Modifier.size(20.dp),
+            )
+          }
+        }
+        androidx.compose.material3.FilledTonalIconButton(
+          onClick = {
+            mediaMetadata?.let { meta ->
+              lyricsMenuViewModel.refetchLyrics(meta, lyricsEntity)
+              Toast.makeText(context, "Перепоиск текста...", Toast.LENGTH_SHORT).show()
+            }
+          },
+          modifier = Modifier.size(40.dp).alpha(0.85f),
+        ) {
+          Icon(
+            painter = painterResource(id = R.drawable.cached),
+            contentDescription = stringResource(R.string.refetch),
+            modifier = Modifier.size(20.dp),
+          )
         }
       }
     }

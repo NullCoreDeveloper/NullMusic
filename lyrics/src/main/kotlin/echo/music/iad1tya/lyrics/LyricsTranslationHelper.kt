@@ -57,6 +57,7 @@ object LyricsTranslationHelper {
   private var translationJob: Job? = null
   private var statusResetJob: Job? = null
   private var isCompositionActive = true
+  private val skipCacheOnce = java.util.concurrent.atomic.AtomicBoolean(false)
 
   private val translationCache = mutableMapOf<String, List<String>>()
 
@@ -134,6 +135,31 @@ object LyricsTranslationHelper {
 
   fun triggerManualTranslation() {
     _manualTrigger.tryEmit(Unit)
+  }
+
+  fun requestRetranslation(
+    lyricsEntity: LyricsEntity?,
+    database: MusicDatabase?,
+    lyrics: List<LyricsEntry> = emptyList(),
+    targetLanguage: String = "",
+    mode: String = "",
+  ) {
+    if (lyrics.isNotEmpty() && targetLanguage.isNotBlank() && mode.isNotBlank()) {
+      val lyricsText = lyrics.filter { it.text.isNotBlank() }.joinToString("\n") { it.text }
+      if (lyricsText.isNotBlank()) {
+        translationCache.remove(getCacheKey(lyricsText, mode, targetLanguage))
+      }
+      lyrics.forEach { it.translatedTextFlow.value = null }
+    }
+    skipCacheOnce.set(true)
+    _hasActiveTranslations.value = false
+    if (lyricsEntity != null && database != null) {
+      val cleared = clearTranslations(lyricsEntity)
+      database.query { upsert(cleared) }
+    }
+    cancelTranslation()
+    _clearTranslationsTrigger.tryEmit(Unit)
+    triggerManualTranslation()
   }
 
   fun triggerClearTranslations() {
@@ -316,8 +342,9 @@ object LyricsTranslationHelper {
 
           val fullText = nonEmptyEntries.joinToString("\n") { it.second.text }
 
+          val forceFresh = skipCacheOnce.getAndSet(false)
           val cacheKey = getCacheKey(fullText, mode, targetLanguage)
-          val cachedTranslations = translationCache[cacheKey]
+          val cachedTranslations = if (forceFresh) null else translationCache[cacheKey]
           if (cachedTranslations != null && cachedTranslations.size >= nonEmptyEntries.size) {
 
             nonEmptyEntries.forEachIndexed { idx, (originalIndex, _) ->
@@ -447,7 +474,9 @@ object LyricsTranslationHelper {
                               lyrics[originalIndex].translatedTextFlow.value = translation
                             }
                           }
-                          _status.value = TranslationStatus.Translating()
+                          if (_status.value !is TranslationStatus.Translating) {
+                            _status.value = TranslationStatus.Translating()
+                          }
                         }
                       }
                       is OpenRouterStreamingService.StreamChunk.Complete -> {

@@ -399,8 +399,26 @@ class MusicService : MediaLibraryService(), Player.Listener, PlaybackStatsListen
   val waitingForNetworkConnection = MutableStateFlow(false)
   private val isNetworkConnected = MutableStateFlow(false)
 
-  private lateinit var audioQuality: echo.music.iad1tya.constants.AudioQuality
-  private lateinit var ipVersion: IpVersion
+  private var audioQuality: echo.music.iad1tya.constants.AudioQuality =
+    echo.music.iad1tya.constants.AudioQuality.LOSSLESS
+  private var ipVersion: IpVersion = IpVersion.AUTO
+
+  fun getEffectiveAudioQuality(
+    prefs: androidx.datastore.preferences.core.Preferences,
+  ): echo.music.iad1tya.constants.AudioQuality {
+    val dataSaver = prefs[echo.music.iad1tya.constants.DataSaverEnabledKey] ?: false
+    if (dataSaver) return echo.music.iad1tya.constants.AudioQuality.LOW
+
+    val isMetered = runCatching { connectivityManager.isActiveNetworkMetered }.getOrDefault(false)
+    val wifiQuality =
+      prefs[echo.music.iad1tya.constants.AudioQualityWifiKey]
+        .toEnum(echo.music.iad1tya.constants.AudioQuality.LOSSLESS)
+    val cellularQuality =
+      prefs[echo.music.iad1tya.constants.AudioQualityCellularKey]
+        .toEnum(echo.music.iad1tya.constants.AudioQuality.MEDIUM)
+
+    return if (isMetered) cellularQuality else wifiQuality
+  }
 
   fun getEffectiveAudioQuality(): echo.music.iad1tya.constants.AudioQuality {
     val dataSaver = runCatching {
@@ -461,7 +479,7 @@ class MusicService : MediaLibraryService(), Player.Listener, PlaybackStatsListen
     database.format(mediaMetadata?.id)
   }
 
-  lateinit var playerVolume: MutableStateFlow<Float>
+  val playerVolume: MutableStateFlow<Float> = MutableStateFlow(1f)
   val isMuted = MutableStateFlow(false)
 
   private fun restorePlayerVolume(volume: Float): Float =
@@ -936,11 +954,6 @@ class MusicService : MediaLibraryService(), Player.Listener, PlaybackStatsListen
         .setBitmapLoader(sessionBitmapLoader)
         .setCommandButtonsForMediaItems(automotiveItemActions())
         .build()
-    player.repeatMode = dataStore.get(RepeatModeKey, REPEAT_MODE_OFF)
-
-    if (dataStore.get(RememberShuffleAndRepeatKey, true)) {
-      player.shuffleModeEnabled = dataStore.get(ShuffleModeKey, false)
-    }
 
     val sessionToken = SessionToken(this, ComponentName(this, MusicService::class.java))
     val controllerFuture = MediaController.Builder(this, sessionToken).buildAsync()
@@ -959,11 +972,25 @@ class MusicService : MediaLibraryService(), Player.Listener, PlaybackStatsListen
     audioManager.registerAudioDeviceCallback(audioDeviceCallback, null)
     usbDacManager.register()
 
-    audioQuality = getEffectiveAudioQuality()
-    ipVersion = dataStore.get(IpVersionKey).toEnum(IpVersion.AUTO)
-    playerVolume = MutableStateFlow(restorePlayerVolume(dataStore.get(PlayerVolumeKey, 1f)))
+    scope.launch {
+      val prefs = withContext(Dispatchers.IO) { dataStore.data.first() }
+      player.repeatMode = prefs[RepeatModeKey] ?: REPEAT_MODE_OFF
+      if (prefs[RememberShuffleAndRepeatKey] ?: true) {
+        player.shuffleModeEnabled = prefs[ShuffleModeKey] ?: false
+      }
+      audioQuality = getEffectiveAudioQuality(prefs)
+      ipVersion = prefs[IpVersionKey].toEnum(IpVersion.AUTO)
+      if (!queueRestored) {
+        playerVolume.value = restorePlayerVolume(prefs[PlayerVolumeKey] ?: 1f)
+      }
 
-    initializeCast()
+      if (prefs[echo.music.iad1tya.constants.EnableGoogleCastKey] ?: true) {
+        val handler = CastConnectionHandler(this@MusicService, scope, this@MusicService)
+        castConnectionHandler = handler
+        delay(1200L)
+        initializeCast(handler)
+      }
+    }
 
     scope.launch {
       eqProfileRepository.activeProfile.collect { profile ->
@@ -1086,7 +1113,7 @@ class MusicService : MediaLibraryService(), Player.Listener, PlaybackStatsListen
     var isFirstQualityEmit = true
     scope.launch {
       dataStore.data
-        .map { getEffectiveAudioQuality() }
+        .map { prefs -> getEffectiveAudioQuality(prefs) }
         .distinctUntilChanged()
         .collect { newQuality ->
           val oldQuality = audioQuality
@@ -1451,12 +1478,17 @@ class MusicService : MediaLibraryService(), Player.Listener, PlaybackStatsListen
       .distinctUntilChanged()
       .collect(scope) { cachedPreloadLyrics = it }
 
-    if (dataStore.get(PersistentQueueKey, true)) {
-      scope.launch(Dispatchers.IO) {
-        playerInitialized.first { it }
-        if (!isActive) return@launch
+    scope.launch(Dispatchers.IO) {
+      playerInitialized.first { it }
+      if (!isActive) return@launch
 
-        val queueFile = filesDir.resolve(PERSISTENT_QUEUE_FILE)
+      val persistentQueueEnabled = dataStore.data.first()[PersistentQueueKey] ?: true
+      if (!persistentQueueEnabled) {
+        withContext(Dispatchers.Main) { queueRestored = true }
+        return@launch
+      }
+
+      val queueFile = filesDir.resolve(PERSISTENT_QUEUE_FILE)
         val automixFile = filesDir.resolve(PERSISTENT_AUTOMIX_FILE)
         val playerStateFile = filesDir.resolve(PERSISTENT_PLAYER_STATE_FILE)
 
@@ -1545,9 +1577,6 @@ class MusicService : MediaLibraryService(), Player.Listener, PlaybackStatsListen
           queueRestored = true
         }
       }
-    } else {
-      queueRestored = true
-    }
 
     scope.launch {
       while (isActive) {
@@ -1893,13 +1922,8 @@ class MusicService : MediaLibraryService(), Player.Listener, PlaybackStatsListen
 
     val stereoWidener = StereoWidenerAudioProcessor()
 
-    runBlocking {
-      val skipSilence = dataStore.get(SkipSilenceKey, false)
-      val instantSkip = dataStore.get(SkipSilenceInstantKey, false)
-      silenceProcessor.instantModeEnabled = skipSilence && instantSkip
-      stereoWidener.width = if (dataStore.get(SpatialAudioKey, false)) SPATIAL_AUDIO_WIDTH else 1f
-    }
-
+    // Skip silence, spatial audio and offload settings are applied asynchronously by the
+    // DataStore collectors in onCreate() so createExoPlayer() doesn't block the main thread.
     val player =
       ExoPlayer.Builder(this)
         .setMediaSourceFactory(createMediaSourceFactory())
@@ -1937,12 +1961,6 @@ class MusicService : MediaLibraryService(), Player.Listener, PlaybackStatsListen
     playerEqProcessors[player] = eqProcessor
 
     player.apply {
-      runBlocking {
-        val offload = dataStore.get(AudioOffload, false)
-        val crossfade = dataStore.get(CrossfadeEnabledKey, false)
-        setOffloadEnabled(if (crossfade) false else offload)
-        skipSilenceEnabled = dataStore.get(SkipSilenceKey, false)
-      }
       addAnalyticsListener(PlaybackStatsListener(false, this@MusicService))
     }
     return player
@@ -5602,24 +5620,27 @@ class MusicService : MediaLibraryService(), Player.Listener, PlaybackStatsListen
       }
     }
 
-  private fun initializeCast() {
-    if (dataStore.get(echo.music.iad1tya.constants.EnableGoogleCastKey, true)) {
-      try {
-        castConnectionHandler = CastConnectionHandler(this, scope, this)
-        if (castConnectionHandler?.initialize() != true) {
-          castConnectionHandler?.release()
+  private fun initializeCast(handler: CastConnectionHandler) {
+    try {
+      if (handler.initialize() != true) {
+        handler.release()
+        if (castConnectionHandler === handler) {
           castConnectionHandler = null
-          timber.log.Timber.w("Google Cast not available on this device")
-        } else {
-          timber.log.Timber.d("Google Cast initialized")
         }
-      } catch (e: RuntimeException) {
-        timber.log.Timber.e(e, "Google Play Services not available for Cast")
-        castConnectionHandler?.release()
+        timber.log.Timber.w("Google Cast not available on this device")
+      } else {
+        timber.log.Timber.d("Google Cast initialized")
+      }
+    } catch (e: RuntimeException) {
+      timber.log.Timber.e(e, "Google Play Services not available for Cast")
+      handler.release()
+      if (castConnectionHandler === handler) {
         castConnectionHandler = null
-      } catch (e: Exception) {
-        timber.log.Timber.e(e, "Failed to initialize Google Cast")
-        castConnectionHandler?.release()
+      }
+    } catch (e: Exception) {
+      timber.log.Timber.e(e, "Failed to initialize Google Cast")
+      handler.release()
+      if (castConnectionHandler === handler) {
         castConnectionHandler = null
       }
     }

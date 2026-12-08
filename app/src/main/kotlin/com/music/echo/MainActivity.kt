@@ -287,6 +287,7 @@ class MainActivity : ComponentActivity() {
   private var pendingIntent: Intent? = null
 
   private var playerConnection by mutableStateOf<PlayerConnection?>(null)
+  @Volatile private var stopMusicOnTaskClear = false
 
   /** Voice requests seen so far; only the latest one may start playback. */
   private var voiceRequestCount = 0
@@ -355,7 +356,7 @@ class MainActivity : ComponentActivity() {
     val wasPlaying = playerConnection?.isPlaying?.value == true
     listenTogetherManager.setPlayerConnection(null)
     playerConnection?.dispose()
-    if (dataStore.get(StopMusicOnTaskClearKey, false) && wasPlaying && isFinishing) {
+    if (stopMusicOnTaskClear && wasPlaying && isFinishing) {
       stopService(Intent(this, MusicService::class.java))
       playerConnection = null
     }
@@ -416,22 +417,21 @@ class MainActivity : ComponentActivity() {
       setAppLocale(this, locale)
     }
 
-    if (java.io.File(filesDir, "clear_export_state").exists()) {
-      lifecycleScope.launch {
+    lifecycleScope.launch(Dispatchers.IO) {
+      val clearExportFile = java.io.File(filesDir, "clear_export_state")
+      if (clearExportFile.exists()) {
         dataStore.edit { preferences ->
           preferences.remove(echo.music.iad1tya.constants.ExportingSongIdsKey)
           preferences.remove(echo.music.iad1tya.constants.ExportedSongIdsKey)
           preferences.remove(echo.music.iad1tya.constants.ExportProgressKey)
         }
-        java.io.File(filesDir, "clear_export_state").delete()
+        clearExportFile.delete()
       }
-    }
 
-    lifecycleScope.launch {
-      val aiRecommendationsEnabled =
-        dataStore.data.map { it[AiRecommendationsKey] ?: false }.first()
+      val prefs = dataStore.data.first()
+      val aiRecommendationsEnabled = prefs[AiRecommendationsKey] ?: false
       if (aiRecommendationsEnabled) {
-        val lastUpdate = dataStore.data.map { it[LastAiRecommendationUpdateDayKey] ?: 0L }.first()
+        val lastUpdate = prefs[LastAiRecommendationUpdateDayKey] ?: 0L
         val currentDay = System.currentTimeMillis() / (1000 * 60 * 60 * 24)
         if (lastUpdate != currentDay) {
           dataStore.edit { it[LastAiRecommendationUpdateDayKey] = currentDay }
@@ -439,6 +439,59 @@ class MainActivity : ComponentActivity() {
         }
       }
 
+      launch {
+        dataStore.data
+          .map {
+            (try {
+              it[AiRecommendationsKey]
+            } catch (e: Exception) {
+              null
+            }) ?: false
+          }
+          .distinctUntilChanged()
+          .collectLatest { enabled ->
+            try {
+              val workManager = androidx.work.WorkManager.getInstance(this@MainActivity)
+              if (enabled) {
+                val request =
+                  androidx.work
+                    .PeriodicWorkRequestBuilder<echo.music.iad1tya.ai.AiRecommendationWorker>(
+                      1,
+                      java.util.concurrent.TimeUnit.DAYS,
+                    )
+                    .setConstraints(
+                      androidx.work.Constraints.Builder()
+                        .setRequiredNetworkType(androidx.work.NetworkType.CONNECTED)
+                        .build(),
+                    )
+                    .build()
+                workManager.enqueueUniquePeriodicWork(
+                  "AiRecommendationWorker",
+                  androidx.work.ExistingPeriodicWorkPolicy.KEEP,
+                  request,
+                )
+              } else {
+                workManager.cancelUniqueWork("AiRecommendationWorker")
+              }
+            } catch (e: Exception) {
+              Timber.e(e, "Failed to update AiRecommendationWorker schedule")
+            }
+          }
+      }
+
+      dataStore.data
+        .map {
+          try {
+            it[StopMusicOnTaskClearKey] ?: false
+          } catch (e: Exception) {
+            false
+          }
+        }
+        .distinctUntilChanged()
+        .collect { stopMusicOnTaskClear = it }
+    }
+
+    lifecycleScope.launch {
       dataStore.data
         .map {
           (try {
@@ -456,57 +509,6 @@ class MainActivity : ComponentActivity() {
             )
           } else {
             window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-          }
-        }
-    }
-
-    lifecycleScope.launch {
-      val aiRecommendationsEnabled =
-        dataStore.data.map { it[AiRecommendationsKey] ?: false }.first()
-      if (aiRecommendationsEnabled) {
-        val lastUpdate = dataStore.data.map { it[LastAiRecommendationUpdateDayKey] ?: 0L }.first()
-        val currentDay = System.currentTimeMillis() / (1000 * 60 * 60 * 24)
-        if (lastUpdate != currentDay) {
-          dataStore.edit { it[LastAiRecommendationUpdateDayKey] = currentDay }
-          AiRecommendationHelper.generateRecommendations(this@MainActivity)
-        }
-      }
-
-      dataStore.data
-        .map {
-          (try {
-            it[AiRecommendationsKey]
-          } catch (e: Exception) {
-            null
-          }) ?: false
-        }
-        .distinctUntilChanged()
-        .collectLatest { enabled ->
-          try {
-            val workManager = androidx.work.WorkManager.getInstance(this@MainActivity)
-            if (enabled) {
-              val request =
-                androidx.work
-                  .PeriodicWorkRequestBuilder<echo.music.iad1tya.ai.AiRecommendationWorker>(
-                    1,
-                    java.util.concurrent.TimeUnit.DAYS,
-                  )
-                  .setConstraints(
-                    androidx.work.Constraints.Builder()
-                      .setRequiredNetworkType(androidx.work.NetworkType.CONNECTED)
-                      .build(),
-                  )
-                  .build()
-              workManager.enqueueUniquePeriodicWork(
-                "AiRecommendationWorker",
-                androidx.work.ExistingPeriodicWorkPolicy.KEEP,
-                request,
-              )
-            } else {
-              workManager.cancelUniqueWork("AiRecommendationWorker")
-            }
-          } catch (e: Exception) {
-            Timber.e(e, "Failed to update AiRecommendationWorker schedule")
           }
         }
     }
@@ -889,8 +891,8 @@ class MainActivity : ComponentActivity() {
             if (searchQuery.isNotEmpty()) {
               navController.navigate("search/${URLEncoder.encode(searchQuery, "UTF-8")}")
 
-              if (dataStore[PauseSearchHistoryKey] != true) {
-                lifecycleScope.launch(Dispatchers.IO) {
+              lifecycleScope.launch(Dispatchers.IO) {
+                if (dataStore.data.first()[PauseSearchHistoryKey] != true) {
                   database.query { insert(SearchHistory(query = searchQuery)) }
                 }
               }

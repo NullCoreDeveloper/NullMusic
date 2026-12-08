@@ -374,6 +374,22 @@ class MainActivity : ComponentActivity() {
     }
   }
 
+  private suspend inline fun runIfNewDay(
+    prefs: androidx.datastore.preferences.core.Preferences,
+    enabledKey: androidx.datastore.preferences.core.Preferences.Key<Boolean>,
+    lastDayKey: androidx.datastore.preferences.core.Preferences.Key<Long>,
+    crossinline action: suspend () -> Unit,
+  ) {
+    if (prefs[enabledKey] != true) return
+    val currentDay = System.currentTimeMillis() / (1000 * 60 * 60 * 24)
+    val lastUpdate = prefs[lastDayKey] ?: 0L
+    if (lastUpdate != currentDay) {
+      dataStore.edit { it[lastDayKey] = currentDay }
+      runCatching { action() }
+        .onFailure { Timber.e(it, "Daily task failed for ${enabledKey.name}") }
+    }
+  }
+
   private var isPlaying = false
 
   override fun startForegroundService(service: Intent): android.content.ComponentName? {
@@ -429,14 +445,19 @@ class MainActivity : ComponentActivity() {
       }
 
       val prefs = dataStore.data.first()
-      val aiRecommendationsEnabled = prefs[AiRecommendationsKey] ?: false
-      if (aiRecommendationsEnabled) {
-        val lastUpdate = prefs[LastAiRecommendationUpdateDayKey] ?: 0L
-        val currentDay = System.currentTimeMillis() / (1000 * 60 * 60 * 24)
-        if (lastUpdate != currentDay) {
-          dataStore.edit { it[LastAiRecommendationUpdateDayKey] = currentDay }
-          AiRecommendationHelper.generateRecommendations(this@MainActivity)
-        }
+      runIfNewDay(
+        prefs = prefs,
+        enabledKey = AiRecommendationsKey,
+        lastDayKey = LastAiRecommendationUpdateDayKey,
+      ) {
+        AiRecommendationHelper.generateRecommendations(this@MainActivity, database = database)
+      }
+      runIfNewDay(
+        prefs = prefs,
+        enabledKey = echo.music.iad1tya.constants.CreateFromTasteDailyKey,
+        lastDayKey = echo.music.iad1tya.constants.LastCreateFromTasteUpdateDayKey,
+      ) {
+        localTasteEngine.generate()
       }
 
       launch {

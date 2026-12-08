@@ -233,8 +233,8 @@ fun PlayerMenu(
   if (showReExportDialog) {
     androidx.compose.material3.AlertDialog(
       onDismissRequest = { showReExportDialog = false },
-      title = { androidx.compose.material3.Text("Re-export") },
-      text = { androidx.compose.material3.Text("Wanna re-export it again?") },
+      title = { androidx.compose.material3.Text(stringResource(R.string.ui_re_export)) },
+      text = { androidx.compose.material3.Text(stringResource(R.string.ui_re_export_confirm)) },
       confirmButton = {
         androidx.compose.material3.Button(
           onClick = {
@@ -261,7 +261,7 @@ fun PlayerMenu(
             }
           },
         ) {
-          androidx.compose.material3.Text("Yes")
+          androidx.compose.material3.Text(stringResource(android.R.string.ok))
         }
       },
       dismissButton = {
@@ -593,7 +593,11 @@ fun PlayerMenu(
             add(
               Material3MenuItemData(
                 title = {
-                  Text(text = "Song DNA", color = animatedColor, fontWeight = FontWeight.Bold)
+                  Text(
+                    text = stringResource(R.string.ui_song_dna),
+                    color = animatedColor,
+                    fontWeight = FontWeight.Bold,
+                  )
                 },
                 icon = {
                   androidx.compose.foundation.Image(
@@ -610,7 +614,7 @@ fun PlayerMenu(
             )
             add(
               Material3MenuItemData(
-                title = { Text(text = "Echo Connect") },
+                title = { Text(text = stringResource(R.string.ui_echo_connect)) },
                 icon = {
                   Icon(
                     painter = painterResource(R.drawable.ic_echo_connect),
@@ -680,7 +684,7 @@ fun PlayerMenu(
 
             add(
               Material3MenuItemData(
-                title = { Text(text = "Ambient Mode") },
+                title = { Text(text = stringResource(R.string.ui_ambient_mode)) },
                 icon = {
                   Icon(
                     painter = painterResource(R.drawable.fullscreen),
@@ -910,7 +914,7 @@ fun PlayerMenu(
         items =
           listOf(
             Material3MenuItemData(
-              title = { Text(text = "Set as Ringtone") },
+              title = { Text(text = stringResource(R.string.ui_set_as_ringtone)) },
               icon = {
                 Icon(
                   painter = painterResource(R.drawable.notification),

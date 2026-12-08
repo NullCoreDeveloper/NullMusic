@@ -91,6 +91,8 @@ fun AiSettings(
   var aiRecommendations by rememberPreference(AiRecommendationsKey, false)
   var createFromTasteDaily by
     rememberPreference(echo.music.iad1tya.constants.CreateFromTasteDailyKey, false)
+  var createFromTasteOverwrite by
+    rememberPreference(echo.music.iad1tya.constants.CreateFromTasteOverwriteKey, true)
   var deeplApiKey by rememberPreference(DeeplApiKey, "")
   var deeplFormality by rememberPreference(DeeplFormalityKey, "default")
 
@@ -958,6 +960,22 @@ fun AiSettings(
                 )
               },
               onClick = { createFromTasteDaily = !createFromTasteDaily },
+            ),
+          )
+          add(
+            Material3SettingsItem(
+              icon = painterResource(R.drawable.sync),
+              title = { Text("Обновлять существующий Taste Mix") },
+              description = {
+                Text("Перезаписывать один плейлист вместо создания нового каждый раз")
+              },
+              trailingContent = {
+                Switch(
+                  checked = createFromTasteOverwrite,
+                  onCheckedChange = { createFromTasteOverwrite = it },
+                )
+              },
+              onClick = { createFromTasteOverwrite = !createFromTasteOverwrite },
             ),
           )
           add(

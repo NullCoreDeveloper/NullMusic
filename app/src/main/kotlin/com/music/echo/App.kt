@@ -35,6 +35,7 @@ import echo.music.iad1tya.utils.AppContextHolder
 import echo.music.iad1tya.utils.CrashHandler
 import echo.music.iad1tya.utils.LocalAlbumArtFetcher
 import echo.music.iad1tya.utils.NewEpisodesWorker
+import echo.music.iad1tya.utils.PreferencesCache
 import echo.music.iad1tya.utils.YouTubeThumbnailFallbackInterceptor
 import echo.music.iad1tya.utils.dataStore
 import echo.music.iad1tya.utils.reportException
@@ -129,7 +130,9 @@ class App : Application(), SingletonImageLoader.Factory, Configuration.Provider 
     }
 
     applicationScope.launch(Dispatchers.IO) {
+      PreferencesCache.flow(this@App)
       val settings = dataStore.data.first()
+      PreferencesCache.update(settings)
       cachedCoilCacheSize =
         try {
           settings[MaxImageCacheSizeKey]
@@ -142,8 +145,9 @@ class App : Application(), SingletonImageLoader.Factory, Configuration.Provider 
       echo.music.iad1tya.utils.InnerTubeXResolver.init(this@App)
       observeSettingsChanges()
 
-      // Pre-warm ExoPlayer and download SimpleCache instances off the main thread so the first
-      // access from DownloadUtil or MusicService doesn't index cache directories on UI.
+      // Pre-warm Coil DiskCache + ExoPlayer/download SimpleCache off the main thread so first UI
+      // image loads and playback accesses don't scan cache directories on UI.
+      runCatching { SingletonImageLoader.get(this@App) }
       runCatching { playerCacheLazy.get() }
       runCatching { downloadCacheLazy.get() }
     }

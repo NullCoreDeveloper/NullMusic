@@ -108,6 +108,14 @@ data class PlayerClient(
         origin = YOUTUBE_ORIGIN,
       )
 
+    private val WEB_CREATOR =
+      PlayerClient(
+        clientName = "WEB_CREATOR",
+        clientVersion = "1.20260213.00.00",
+        userAgent = WEB_USER_AGENT,
+        origin = "https://studio.youtube.com",
+      )
+
     private val TVHTML5 =
       PlayerClient(
         clientName = "TVHTML5",
@@ -137,6 +145,7 @@ data class PlayerClient(
         name.startsWith("ANDROID") -> ANDROID
         name.startsWith("TVHTML5") -> TVHTML5
         name == "WEB_REMIX" -> WEB_REMIX
+        name == "WEB_CREATOR" -> WEB_CREATOR
         name.startsWith("WEB") || name == "MWEB" -> WEB
         name == "VISIONOS" -> visionOs(version)
         else -> IOS

@@ -345,14 +345,41 @@ object YTPlayerUtils {
     val startIndex =
       if (isPrivateTrack) PRIVATE_TRACK_STREAM_START_INDEX else NORMAL_CONTENT_STREAM_START_INDEX
 
+    var webPoTokenResult: echo.music.iad1tya.utils.potoken.PoTokenResult? = null
+    var webPoTokenAttempted = false
+
     for (clientIndex in startIndex until STREAM_FALLBACK_CLIENTS.size) {
       val client = STREAM_FALLBACK_CLIENTS[clientIndex]
       if (client.loginRequired && !isLoggedIn) continue
 
+      val clientPoToken =
+        if (client.useWebPoTokens) {
+          if (!webPoTokenAttempted) {
+            webPoTokenAttempted = true
+            val sessionId =
+              YouTube.visitorData?.takeIf { it.isNotBlank() }
+                ?: YouTube.dataSyncId?.takeIf { it.isNotBlank() }
+            if (sessionId != null) {
+              webPoTokenResult =
+                runCatching { poTokenGenerator.getWebClientPoToken(videoId, sessionId) }.getOrNull()
+            }
+          }
+          webPoTokenResult
+        } else {
+          null
+        }
+
       val clientSigTimestamp =
         if (wasOriginallyAgeRestricted) null else signatureTimestamp.timestamp
       val streamPlayerResponse =
-        YouTube.player(videoId, playlistId, client, clientSigTimestamp, null).getOrNull()
+        YouTube.player(
+            videoId,
+            playlistId,
+            client,
+            clientSigTimestamp,
+            clientPoToken?.playerRequestPoToken,
+          )
+          .getOrNull()
           ?: continue
 
       if (streamPlayerResponse.playabilityStatus.status != "OK") continue
@@ -384,14 +411,23 @@ object YTPlayerUtils {
       if (needsNTransform) {
         runCatching { streamUrl = CipherDeobfuscator.transformNParamInUrl(streamUrl) }
       }
+      val streamingPot = clientPoToken?.streamingDataPoToken
+      if (
+        client.useWebPoTokens &&
+          !streamingPot.isNullOrBlank() &&
+          !streamUrl.contains("&pot=") &&
+          !streamUrl.contains("?pot=")
+      ) {
+        val separator = if ('?' in streamUrl) '&' else '?'
+        streamUrl = "$streamUrl${separator}pot=${Uri.encode(streamingPot)}"
+      }
 
       val expiresIn = streamPlayerResponse.streamingData?.expiresInSeconds ?: 21600
       val isPrivatelyOwned =
         streamPlayerResponse.videoDetails?.musicVideoType ==
           "MUSIC_VIDEO_TYPE_PRIVATELY_OWNED_TRACK"
       val accepted =
-        clientIndex == STREAM_FALLBACK_CLIENTS.size - 1 ||
-          isPrivatelyOwned ||
+        isPrivatelyOwned ||
           validateStatus(streamUrl, format.contentLength, "fallback=${client.clientName}")
       if (!accepted) continue
 

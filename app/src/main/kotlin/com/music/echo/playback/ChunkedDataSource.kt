@@ -85,7 +85,7 @@ class ChunkedDataSource(
           // parse, which is the case most in need of naming — so fall
           // back to the string itself rather than logging "null".
           val who = dataSpec.uri.host ?: dataSpec.uri.toString().take(120)
-          timber.log.Timber.w(TAG, "$who refused the stream: ${e.message}")
+          timber.log.Timber.tag(TAG).w("$who refused the stream: ${e.message}")
           report(dataSpec, e)
         }
         throw e
@@ -116,8 +116,7 @@ class ChunkedDataSource(
       // the time this surfaces as a playback error. A cancelled read-ahead
       // arrives here too and means nothing — see [AudioCache.prefetchQueue].
       if (e !is InterruptedIOException) {
-        timber.log.Timber.w(
-          TAG,
+        timber.log.Timber.tag(TAG).w(
           "range $position-${position + length - 1} refused for " +
             "${spec.uri.getQueryParameter("c")}: ${e.message}",
         )

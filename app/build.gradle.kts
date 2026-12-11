@@ -145,10 +145,18 @@ android {
     }
     debug {
       // The island matches the exact package name, so no suffix for vivo builds.
-      applicationIdSuffix = if (vivoIslandPackage == null) ".debug" else null
+      val debugSuffix =
+        project.findProperty("debugAppIdSuffix")?.toString()?.takeIf { it.isNotBlank() } ?: ".debug"
+      applicationIdSuffix = if (vivoIslandPackage == null) debugSuffix else null
       isDebuggable = true
       signingConfig = signingConfigs.getByName("debug")
       buildConfigField("String", "ARCHITECTURE", "\"debug\"")
+    }
+    create("qa") {
+      initWith(getByName("debug"))
+      applicationIdSuffix = if (vivoIslandPackage == null) ".test" else null
+      matchingFallbacks += listOf("debug")
+      buildConfigField("String", "ARCHITECTURE", "\"test\"")
     }
   }
 

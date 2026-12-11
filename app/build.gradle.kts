@@ -158,6 +158,13 @@ android {
       matchingFallbacks += listOf("debug")
       buildConfigField("String", "ARCHITECTURE", "\"test\"")
     }
+    create("qaRelease") {
+      initWith(getByName("release"))
+      applicationIdSuffix = if (vivoIslandPackage == null) ".test" else null
+      signingConfig = signingConfigs.getByName("debug")
+      matchingFallbacks += listOf("release")
+      buildConfigField("String", "ARCHITECTURE", "\"test-release\"")
+    }
   }
 
   compileOptions {

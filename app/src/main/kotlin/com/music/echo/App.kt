@@ -127,6 +127,18 @@ class App : Application(), SingletonImageLoader.Factory, Configuration.Provider 
 
     if (BuildConfig.DEBUG) {
       Timber.plant(Timber.DebugTree())
+    } else if (BuildConfig.ARCHITECTURE.startsWith("test")) {
+      Timber.plant(
+        object : Timber.Tree() {
+          override fun log(priority: Int, tag: String?, message: String, t: Throwable?) {
+            if (priority >= android.util.Log.INFO) {
+              val full =
+                if (t != null) "$message\n${android.util.Log.getStackTraceString(t)}" else message
+              android.util.Log.println(priority, tag ?: "EchoTest", full)
+            }
+          }
+        },
+      )
     }
 
     applicationScope.launch(Dispatchers.IO) {
@@ -368,6 +380,7 @@ class App : Application(), SingletonImageLoader.Factory, Configuration.Provider 
 
   @Volatile private var cachedCoilCacheSize: Int? = null
 
+  @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
   override fun newImageLoader(context: PlatformContext): ImageLoader {
     val cacheSize =
       cachedCoilCacheSize
@@ -385,8 +398,10 @@ class App : Application(), SingletonImageLoader.Factory, Configuration.Provider 
         }
     return ImageLoader.Builder(this)
       .apply {
-        crossfade(true)
+        crossfade(false)
         allowHardware(Build.VERSION.SDK_INT >= Build.VERSION_CODES.P)
+        fetcherCoroutineContext(Dispatchers.IO.limitedParallelism(4))
+        decoderCoroutineContext(Dispatchers.IO.limitedParallelism(2))
         components {
           add(YouTubeThumbnailFallbackInterceptor())
           add(LocalAlbumArtFetcher.Factory())

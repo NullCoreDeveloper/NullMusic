@@ -424,13 +424,13 @@ object InnerTubeXResolver {
   }
 
   private const val PLAYER_CONFIG_URL =
-    "https://raw.githubusercontent.com/ZemerTeam/zemer-cipher/master/library/src/main/assets/player_configs.json"
+    "https://raw.githubusercontent.com/MetrolistGroup/faraday/master/registry/player_configs.json"
   private const val LOW_KBPS = 64
   private const val EXTRACT_TIMEOUT_MS = 10_000L
   private const val DEGRADED_COOLDOWN_MS = 120_000L
   private const val EXCLUDE_MS = 10 * 60 * 1000L
   private const val MAX_REMEMBERED = 64
-  /** Off the cold-start path; the first tap on a track is rarely sooner. */
-  private const val WARM_DELAY_MS = 2_000L
+  /** Off the cold-start path; wait until startup UI frames have settled. */
+  private const val WARM_DELAY_MS = 8_000L
   private const val KEPT_PLAYERS = 3
 }

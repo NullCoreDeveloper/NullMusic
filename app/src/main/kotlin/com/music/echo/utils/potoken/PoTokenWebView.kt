@@ -9,6 +9,7 @@ import androidx.annotation.MainThread
 import androidx.collection.ArrayMap
 import com.music.innertube.YouTube
 import echo.music.iad1tya.BuildConfig
+import echo.music.iad1tya.utils.applyYouTubeNetworkConfig
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 import java.util.Collections
@@ -346,7 +347,7 @@ private constructor(
         "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.3"
     private const val JS_INTERFACE = "PoTokenWebView"
 
-    private val httpClient = OkHttpClient.Builder().proxy(YouTube.proxy).build()
+    private val httpClient = OkHttpClient.Builder().applyYouTubeNetworkConfig().build()
 
     suspend fun getNewPoTokenGenerator(context: Context): PoTokenWebView {
       return withContext(Dispatchers.Main) {

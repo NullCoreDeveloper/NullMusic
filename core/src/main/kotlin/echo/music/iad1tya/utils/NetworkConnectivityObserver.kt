@@ -31,6 +31,7 @@ class NetworkConnectivityObserver(context: Context) {
       NetworkRequest.Builder()
         .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
         .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_RESTRICTED)
+        .removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
         .build()
 
     try {
@@ -58,8 +59,9 @@ class NetworkConnectivityObserver(context: Context) {
 
       val isValidated =
         networkCapabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+      val isVpn = networkCapabilities?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
 
-      hasInternet && isValidated
+      hasInternet && (isValidated || isVpn)
     } catch (e: Exception) {
       false
     }

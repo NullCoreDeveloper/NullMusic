@@ -36,6 +36,7 @@ import echo.music.iad1tya.lyrics.LyricsUtils
 import echo.music.iad1tya.ui.utils.resize
 import echo.music.iad1tya.utils.YTPlayerUtils
 import echo.music.iad1tya.utils.YouTubeVideoFallbackHelper
+import echo.music.iad1tya.utils.applyYouTubeNetworkConfig
 import echo.music.iad1tya.utils.dataStore
 import echo.music.iad1tya.utils.preference
 import echo.music.iad1tya.utils.enumPreference
@@ -112,26 +113,7 @@ constructor(
             com.music.echo.playback.ChunkedDataSource.Factory(
               OkHttpDataSource.Factory(
                 OkHttpClient.Builder()
-                  .dns(
-                    object : Dns {
-                      override fun lookup(hostname: String): List<InetAddress> {
-                        val addresses = Dns.SYSTEM.lookup(hostname)
-                        return when (this@DownloadUtil.ipVersion) {
-                          IpVersion.IPV4 ->
-                            addresses.filter { it is Inet4Address }.ifEmpty { addresses }
-                          IpVersion.IPV6 ->
-                            addresses.filter { it is Inet6Address }.ifEmpty { addresses }
-                          IpVersion.AUTO -> addresses
-                        }
-                      }
-                    },
-                  )
-                  .proxy(YouTube.proxy)
-                  .proxyAuthenticator { _, response ->
-                    YouTube.proxyAuth?.let { auth ->
-                      response.request.newBuilder().header("Proxy-Authorization", auth).build()
-                    } ?: response.request
-                  }
+                  .applyYouTubeNetworkConfig { this@DownloadUtil.ipVersion }
                   .build(),
               ),
               1024L * 1024L,

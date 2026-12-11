@@ -13,6 +13,7 @@ import com.metrolist.innertubex.extraction.AudioQuality
 import com.metrolist.innertubex.extraction.ContentHints
 import com.metrolist.innertubex.extraction.InnerTubeExtractor
 import com.metrolist.innertubex.extraction.PoTokenResult
+import com.metrolist.innertubex.extraction.StreamResolveException
 import com.metrolist.innertubex.extraction.TokenProvider
 import com.metrolist.innertubex.extraction.TokenProviderCapabilities
 import com.metrolist.innertubex.extraction.YtConfigParserImpl
@@ -35,6 +36,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import timber.log.Timber
 
@@ -67,6 +71,8 @@ object InnerTubeXResolver {
   private var poTokens: PoTokenGenerator? = null
   private var playerDir: File? = null
   private var warmup: Job? = null
+  private val cipherCacheSetupMutex = Mutex()
+  @Volatile private var cipherCacheConfigured = false
 
   fun init(context: Context) {
     val app = context.applicationContext
@@ -74,6 +80,33 @@ object InnerTubeXResolver {
     poTokens = PoTokenGenerator()
     playerDir = File(app.filesDir, "innertubex_players").apply { mkdirs() }
     scope.launch { warm(WARM_DELAY_MS) }
+  }
+
+  private fun syncSessionFromYouTube() {
+    innerTube.cookie = com.music.innertube.YouTube.cookie
+    innerTube.visitorData = com.music.innertube.YouTube.visitorData
+    innerTube.dataSyncId = com.music.innertube.YouTube.dataSyncId
+    val ytLocale = com.music.innertube.YouTube.locale
+    innerTube.locale =
+      YouTubeLocale(
+        gl = ytLocale.gl.ifBlank { "US" },
+        hl = ytLocale.hl.ifBlank { "en" },
+      )
+  }
+
+  private suspend fun ensureCipherCacheConfigured() {
+    if (cipherCacheConfigured) return
+    cipherCacheSetupMutex.withLock {
+      if (cipherCacheConfigured) return
+      runCatching {
+        cipherService.setPreprocessedPlayerCache(
+          read = { key -> withContext(Dispatchers.IO) { readPlayer(key) } },
+          write = { key, value -> withContext(Dispatchers.IO) { writePlayer(key, value) } },
+        )
+      }
+        .onFailure { Timber.tag(TAG).w(it, "Failed to wire InnerTubeX player cache") }
+      cipherCacheConfigured = true
+    }
   }
 
   /**
@@ -88,15 +121,14 @@ object InnerTubeXResolver {
       delay(delayMs)
       val start = SystemClock.elapsedRealtime()
       runCatching {
-        innerTube.cookie = com.music.innertube.YouTube.cookie
-        innerTube.visitorData = com.music.innertube.YouTube.visitorData
-        innerTube.locale = YouTubeLocale(gl = "US", hl = "en")
+        ensureCipherCacheConfigured()
+        syncSessionFromYouTube()
         extractor.prewarm()
       }
         .onFailure { if (it is CancellationException) throw it }
         .onFailure { Timber.tag(TAG).w("InnerTubeX warm-up failed: ${it.message}") }
         .onSuccess {
-          Timber.tag(TAG).d(TAG, "InnerTubeX warmed in ${SystemClock.elapsedRealtime() - start}ms")
+          Timber.tag(TAG).d("InnerTubeX warmed in ${SystemClock.elapsedRealtime() - start}ms")
         }
     }
   }
@@ -157,6 +189,11 @@ object InnerTubeXResolver {
 
   private val http =
     HttpClient(OkHttp) {
+      engine {
+        config {
+          applyYouTubeNetworkConfig()
+        }
+      }
       install(ContentNegotiation) {
         json(
           Json {
@@ -181,9 +218,17 @@ object InnerTubeXResolver {
       else
         event.details.entries.joinToString(prefix = " [", postfix = "]") { "${it.key}=${it.value}" }
     val line = "ITX ${event.tag}: ${event.message}$details"
-    if (event.level == InnerTubeLogLevel.INFO || event.level == InnerTubeLogLevel.DEBUG)
+    if (event.level == InnerTubeLogLevel.INFO || event.level == InnerTubeLogLevel.DEBUG) {
       Timber.tag(TAG).d(line)
-    else Timber.tag(TAG).w(line)
+    } else {
+      Timber.tag(TAG).w(line)
+      PlaybackLogManager.log(
+        if (event.level == InnerTubeLogLevel.ERROR) PlaybackLogLevel.ERROR
+        else PlaybackLogLevel.WARNING,
+        "ITX ${event.tag}",
+        "${event.message}$details",
+      )
+    }
   }
 
   private val repository =
@@ -253,25 +298,39 @@ object InnerTubeXResolver {
     skipClients: Set<String> = emptySet(),
     requireM4a: Boolean = false,
   ): Extracted? {
-    innerTube.cookie = com.music.innertube.YouTube.cookie
-    innerTube.visitorData = com.music.innertube.YouTube.visitorData
-    innerTube.locale = YouTubeLocale(gl = "US", hl = "en")
+    ensureCipherCacheConfigured()
+    syncSessionFromYouTube()
     val stream =
-      extractor.extract(
-        videoId = videoId,
-        hints =
-          ContentHints()
-            .withStreamCapabilities(allowHls = false, allowSabr = false, allowBoundedRange = true),
-        excludedClients = excludedFor(videoId) + skipClients,
-        audioQuality =
-          when {
-            requireM4a -> AudioQuality.MP4
-            maxKbps <= LOW_KBPS -> AudioQuality.LOW
-            maxKbps > 160 -> AudioQuality.HIGH
-            else -> AudioQuality.AUTO
-          },
-        clientPlaybackNonce = generateClientPlaybackNonce(),
-      ) ?: return null
+      try {
+        extractor.extract(
+          videoId = videoId,
+          hints =
+            ContentHints()
+              .withStreamCapabilities(allowHls = false, allowSabr = false, allowBoundedRange = true),
+          excludedClients = excludedFor(videoId) + skipClients,
+          audioQuality =
+            when {
+              requireM4a -> AudioQuality.MP4
+              maxKbps <= LOW_KBPS -> AudioQuality.LOW
+              maxKbps > 160 -> AudioQuality.HIGH
+              else -> AudioQuality.AUTO
+            },
+          clientPlaybackNonce = generateClientPlaybackNonce(),
+        ) ?: return null
+      } catch (e: StreamResolveException) {
+        val attemptsSummary =
+          e.diagnostics?.attempts?.joinToString("; ") { it.toString() }.orEmpty()
+        val detail =
+          buildString {
+            append("videoId=").append(videoId)
+            append(", reason=").append(e.reason)
+            if (!e.message.isNullOrBlank()) append(", msg=").append(e.message)
+            if (attemptsSummary.isNotBlank()) append(", attempts=[").append(attemptsSummary).append(']')
+          }
+        Timber.tag(TAG).w(e, "InnerTubeX extract failed: $detail")
+        PlaybackLogManager.log(PlaybackLogLevel.ERROR, "InnerTubeX extract failed", detail)
+        throw e
+      }
     check(stream.sabrBootstrap == null) { "SABR is not supported by this playback engine" }
     val mime = stream.mimeType.orEmpty()
     val extracted =

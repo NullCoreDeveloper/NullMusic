@@ -22,6 +22,7 @@ import echo.music.iad1tya.utils.YTPlayerUtils.validateStatus
 import echo.music.iad1tya.utils.cipher.CipherDeobfuscator
 import echo.music.iad1tya.utils.potoken.PoTokenGenerator
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -47,7 +48,7 @@ object YTPlayerUtils {
 
   private val httpClient =
     OkHttpClient.Builder()
-      .proxy(YouTube.proxy)
+      .applyYouTubeNetworkConfig()
       .connectTimeout(20, TimeUnit.SECONDS)
       .readTimeout(20, TimeUnit.SECONDS)
       .writeTimeout(20, TimeUnit.SECONDS)
@@ -239,51 +240,182 @@ object YTPlayerUtils {
       } else {
         audioQuality.maxKbps.coerceAtMost(160)
       }
-    val extracted =
-      echo.music.iad1tya.utils.InnerTubeXResolver.extract(
-        videoId = videoId,
-        maxKbps = targetMaxKbps,
-        requireM4a = false,
-      ) ?: throw Exception("No stream found via InnerTubeXResolver")
 
-    val realBitrate = extracted.bitrate ?: (extracted.kbps * 1000)
+    var innerTubeXFailure: Throwable? = null
+    if (playbackEngine != echo.music.iad1tya.constants.PlaybackEngine.BRAVEPIPE) {
+      try {
+        val extracted =
+          InnerTubeXResolver.extract(
+            videoId = videoId,
+            maxKbps = targetMaxKbps,
+            requireM4a = false,
+          )
+        if (extracted != null) {
+          val realBitrate = extracted.bitrate ?: (extracted.kbps * 1000)
+          return@runCatching PlaybackData(
+            audioConfig =
+              PlayerResponse.PlayerConfig.AudioConfig(
+                loudnessDb = extracted.loudnessDb,
+                perceptualLoudnessDb = extracted.perceptualLoudnessDb,
+              ),
+            videoDetails = null,
+            playbackTracking = null,
+            format =
+              PlayerResponse.StreamingData.Format(
+                itag = if (extracted.itag > 0) extracted.itag else 251,
+                url = extracted.url,
+                mimeType = extracted.mimeType,
+                bitrate = realBitrate,
+                width = null,
+                height = null,
+                contentLength = extracted.contentLength,
+                quality = if (extracted.kbps >= 240) "high" else "medium",
+                fps = null,
+                qualityLabel = null,
+                averageBitrate = realBitrate,
+                audioQuality =
+                  if (extracted.kbps >= 240) "AUDIO_QUALITY_HIGH" else "AUDIO_QUALITY_MEDIUM",
+                approxDurationMs = null,
+                audioSampleRate = extracted.sampleRate ?: 48000,
+                audioChannels = 2,
+                loudnessDb = extracted.loudnessDb,
+                lastModified = null,
+                signatureCipher = null,
+                cipher = null,
+                audioTrack = null,
+              ),
+            streamUrl = extracted.url,
+            streamExpiresInSeconds = 21600,
+            headers = extracted.headers,
+          )
+        }
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Throwable) {
+        innerTubeXFailure = e
+        Timber.tag(TAG).w(e, "InnerTubeX failed for $videoId, trying legacy fallback chain")
+        PlaybackLogManager.log(
+          PlaybackLogLevel.WARNING,
+          "InnerTubeX failed, trying fallback",
+          "videoId=$videoId: ${e.message}",
+        )
+      }
+    }
 
-    PlaybackData(
-      audioConfig =
-        com.music.innertube.models.response.PlayerResponse.PlayerConfig.AudioConfig(
-          loudnessDb = extracted.loudnessDb,
-          perceptualLoudnessDb = extracted.perceptualLoudnessDb,
-        ),
-      videoDetails = null,
-      playbackTracking = null,
-      format =
-        com.music.innertube.models.response.PlayerResponse.StreamingData.Format(
-          itag = if (extracted.itag > 0) extracted.itag else 251,
-          url = extracted.url,
-          mimeType = extracted.mimeType,
-          bitrate = realBitrate,
-          width = null,
-          height = null,
-          contentLength = extracted.contentLength,
-          quality = if (extracted.kbps >= 240) "high" else "medium",
-          fps = null,
-          qualityLabel = null,
-          averageBitrate = realBitrate,
-          audioQuality =
-            if (extracted.kbps >= 240) "AUDIO_QUALITY_HIGH" else "AUDIO_QUALITY_MEDIUM",
-          approxDurationMs = null,
-          audioSampleRate = extracted.sampleRate ?: 48000,
-          audioChannels = 2,
-          loudnessDb = extracted.loudnessDb,
-          lastModified = null,
-          signatureCipher = null,
-          cipher = null,
-          audioTrack = null,
-        ),
-      streamUrl = extracted.url,
-      streamExpiresInSeconds = 21600,
-      headers = extracted.headers,
+    resolveViaLegacyFallback(
+      videoId = videoId,
+      playlistId = playlistId,
+      audioQuality = audioQuality,
+      connectivityManager = connectivityManager,
+      primaryFailure = innerTubeXFailure,
     )
+  }
+
+  private suspend fun resolveViaLegacyFallback(
+    videoId: String,
+    playlistId: String?,
+    audioQuality: AudioQuality,
+    connectivityManager: ConnectivityManager,
+    primaryFailure: Throwable?,
+  ): PlaybackData {
+    val isLoggedIn = !YouTube.cookie.isNullOrBlank()
+    val signatureTimestamp =
+      runCatching { getSignatureTimestampOrNull(videoId) }
+        .getOrElse { SignatureTimestampResult(null, isAgeRestricted = false) }
+    val mainPlayerResponse =
+      runCatching {
+        YouTube.player(videoId, playlistId, MAIN_CLIENT, signatureTimestamp.timestamp, null)
+          .getOrNull()
+      }
+        .getOrNull()
+
+    val mainStatus = mainPlayerResponse?.playabilityStatus?.status
+    val wasOriginallyAgeRestricted =
+      signatureTimestamp.isAgeRestricted ||
+        mainStatus in
+          listOf(
+            "AGE_CHECK_REQUIRED",
+            "AGE_VERIFICATION_REQUIRED",
+            "LOGIN_REQUIRED",
+            "CONTENT_CHECK_REQUIRED",
+          )
+
+    val isPrivateTrack =
+      mainPlayerResponse?.videoDetails?.musicVideoType == "MUSIC_VIDEO_TYPE_PRIVATELY_OWNED_TRACK"
+    val startIndex =
+      if (isPrivateTrack) PRIVATE_TRACK_STREAM_START_INDEX else NORMAL_CONTENT_STREAM_START_INDEX
+
+    for (clientIndex in startIndex until STREAM_FALLBACK_CLIENTS.size) {
+      val client = STREAM_FALLBACK_CLIENTS[clientIndex]
+      if (client.loginRequired && !isLoggedIn) continue
+
+      val clientSigTimestamp =
+        if (wasOriginallyAgeRestricted) null else signatureTimestamp.timestamp
+      val streamPlayerResponse =
+        YouTube.player(videoId, playlistId, client, clientSigTimestamp, null).getOrNull()
+          ?: continue
+
+      if (streamPlayerResponse.playabilityStatus.status != "OK") continue
+
+      val responseToUse =
+        if (wasOriginallyAgeRestricted) {
+          streamPlayerResponse
+        } else {
+          YouTube.newPipePlayer(videoId, streamPlayerResponse) ?: streamPlayerResponse
+        }
+
+      val format = findFormat(responseToUse, audioQuality, connectivityManager) ?: continue
+      val urlAndHeaders =
+        findUrlOrNull(
+          format = format,
+          videoId = videoId,
+          playerResponse = responseToUse,
+          skipNewPipe = wasOriginallyAgeRestricted,
+          tryInnerTubeX = false,
+        ) ?: continue
+
+      var streamUrl = urlAndHeaders.first
+      val needsNTransform =
+        client.useWebPoTokens ||
+          client.clientName in listOf("WEB", "WEB_REMIX", "WEB_CREATOR", "TVHTML5") ||
+          isPrivateTrack ||
+          streamPlayerResponse.videoDetails?.musicVideoType ==
+            "MUSIC_VIDEO_TYPE_PRIVATELY_OWNED_TRACK"
+      if (needsNTransform) {
+        runCatching { streamUrl = CipherDeobfuscator.transformNParamInUrl(streamUrl) }
+      }
+
+      val expiresIn = streamPlayerResponse.streamingData?.expiresInSeconds ?: 21600
+      val isPrivatelyOwned =
+        streamPlayerResponse.videoDetails?.musicVideoType ==
+          "MUSIC_VIDEO_TYPE_PRIVATELY_OWNED_TRACK"
+      val accepted =
+        clientIndex == STREAM_FALLBACK_CLIENTS.size - 1 ||
+          isPrivatelyOwned ||
+          validateStatus(streamUrl, format.contentLength, "fallback=${client.clientName}")
+      if (!accepted) continue
+
+      val headers = urlAndHeaders.second ?: PlayerClient.forStreamUrl(streamUrl).mediaHeaders()
+      PlaybackLogManager.log(
+        PlaybackLogLevel.INFO,
+        "Resolved via fallback",
+        "videoId=$videoId, client=${client.clientName}",
+      )
+      return PlaybackData(
+        audioConfig =
+          mainPlayerResponse?.playerConfig?.audioConfig
+            ?: streamPlayerResponse.playerConfig?.audioConfig,
+        videoDetails = mainPlayerResponse?.videoDetails ?: streamPlayerResponse.videoDetails,
+        playbackTracking =
+          mainPlayerResponse?.playbackTracking ?: streamPlayerResponse.playbackTracking,
+        format = format,
+        streamUrl = streamUrl,
+        streamExpiresInSeconds = expiresIn,
+        headers = headers,
+      )
+    }
+
+    throw (primaryFailure ?: Exception("No playable stream found for $videoId"))
   }
 
   suspend fun playerResponseForMetadata(
@@ -461,6 +593,7 @@ object YTPlayerUtils {
     videoId: String,
     playerResponse: PlayerResponse,
     skipNewPipe: Boolean = false,
+    tryInnerTubeX: Boolean = false,
   ): Pair<String, Map<String, String>?>? {
     val engine = playbackEngine
     Timber.tag(logTag)
@@ -475,14 +608,16 @@ object YTPlayerUtils {
     }
 
     // --- InnerTubeX Path ---
-    try {
-      val extracted = InnerTubeXResolver.extract(videoId, format.bitrate / 1000)
-      if (extracted != null) {
-        Timber.tag(logTag).d("Stream URL obtained via InnerTubeX (client: ${extracted.clientName})")
-        return extracted.url to extracted.headers
+    if (tryInnerTubeX) {
+      try {
+        val extracted = InnerTubeXResolver.extract(videoId, format.bitrate / 1000)
+        if (extracted != null) {
+          Timber.tag(logTag).d("Stream URL obtained via InnerTubeX (client: ${extracted.clientName})")
+          return extracted.url to extracted.headers
+        }
+      } catch (e: Exception) {
+        Timber.tag(logTag).e(e, "InnerTubeX extraction failed")
       }
-    } catch (e: Exception) {
-      Timber.tag(logTag).e(e, "InnerTubeX extraction failed")
     }
 
     // --- PoToken / CipherDeobfuscator path ---

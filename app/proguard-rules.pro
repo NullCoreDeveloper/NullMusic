@@ -158,6 +158,11 @@
 -keepclassmembers class io.ktor.** { *; }
 -dontwarn io.ktor.**
 
+## InnerTubeX (stream resolution & QuickJS cipher models)
+-keep class com.metrolist.innertubex.** { *; }
+-keepclassmembers class com.metrolist.innertubex.** { *; }
+-dontwarn com.metrolist.innertubex.**
+
 ## Shazam Models
 -keep class com.music.shazamkit.models.** { *; }
 -keepclassmembers class com.music.shazamkit.models.** {

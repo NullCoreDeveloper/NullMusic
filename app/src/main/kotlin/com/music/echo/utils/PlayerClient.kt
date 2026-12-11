@@ -113,7 +113,7 @@ data class PlayerClient(
         clientName = "WEB_CREATOR",
         clientVersion = "1.20260213.00.00",
         userAgent = WEB_USER_AGENT,
-        origin = "https://studio.youtube.com",
+        origin = MUSIC_ORIGIN,
       )
 
     private val TVHTML5 =

@@ -180,6 +180,8 @@ object YTPlayerUtils {
       ANDROID_VR_1_43_32, // version-gated; kept as the control against 1.65.10
       IPADOS, // ~1 MiB preview only — last resort
       IOS, // ~1 MiB preview only — last resort
+      // Authenticated / PoToken web clients solved via CipherDeobfuscator (WebView + Faraday).
+      WEB_REMIX,
       // The only client that answers OK for age-restricted / explicit tracks, because it is the
       // only authenticated one left in the chain. Its formats are always behind the signature
       // cipher, so it only works while PlayerConfigStore has a config for the live player.
@@ -347,6 +349,9 @@ object YTPlayerUtils {
 
     var webPoTokenResult: echo.music.iad1tya.utils.potoken.PoTokenResult? = null
     var webPoTokenAttempted = false
+    var guestVisitorData = YouTube.getGuestVisitorData()
+    var guestVisitorRefreshed = false
+    val fallbackDiagnostics = mutableListOf<String>()
 
     for (clientIndex in startIndex until STREAM_FALLBACK_CLIENTS.size) {
       val client = STREAM_FALLBACK_CLIENTS[clientIndex]
@@ -357,11 +362,20 @@ object YTPlayerUtils {
           if (!webPoTokenAttempted) {
             webPoTokenAttempted = true
             val sessionId =
-              YouTube.visitorData?.takeIf { it.isNotBlank() }
-                ?: YouTube.dataSyncId?.takeIf { it.isNotBlank() }
+              if (isLoggedIn) {
+                YouTube.dataSyncId?.takeIf { it.isNotBlank() }
+                  ?: YouTube.visitorData?.takeIf { it.isNotBlank() }
+              } else {
+                YouTube.visitorData?.takeIf { it.isNotBlank() }
+                  ?: YouTube.dataSyncId?.takeIf { it.isNotBlank() }
+              }
             if (sessionId != null) {
               webPoTokenResult =
-                runCatching { poTokenGenerator.getWebClientPoToken(videoId, sessionId) }.getOrNull()
+                runCatching { poTokenGenerator.getWebClientPoToken(videoId, sessionId) }
+                  .onFailure { Timber.tag(TAG).w(it, "PoToken failed for $videoId (${client.clientName})") }
+                  .getOrNull()
+            } else {
+              Timber.tag(TAG).w("PoToken skipped for $videoId (${client.clientName}): missing sessionId")
             }
           }
           webPoTokenResult
@@ -371,27 +385,77 @@ object YTPlayerUtils {
 
       val clientSigTimestamp =
         if (wasOriginallyAgeRestricted) null else signatureTimestamp.timestamp
-      val streamPlayerResponse =
+
+      suspend fun fetchPlayer(visitorOverride: String?) =
         YouTube.player(
-            videoId,
-            playlistId,
-            client,
-            clientSigTimestamp,
-            clientPoToken?.playerRequestPoToken,
-          )
+          videoId = videoId,
+          playlistId = playlistId,
+          client = client,
+          signatureTimestamp = clientSigTimestamp,
+          poToken = clientPoToken?.playerRequestPoToken,
+          visitorDataOverride = visitorOverride,
+        )
+
+      val initialVisitorOverride = if (!client.loginSupported) guestVisitorData else null
+      var streamPlayerResponse =
+        fetchPlayer(initialVisitorOverride)
+          .onFailure {
+            val msg = "${client.clientName}:playerError(${it.javaClass.simpleName})"
+            fallbackDiagnostics += msg
+            Timber.tag(TAG).w("Fallback $msg for $videoId: ${it.message}")
+          }
           .getOrNull()
-          ?: continue
 
-      if (streamPlayerResponse.playabilityStatus.status != "OK") continue
+      var status = streamPlayerResponse?.playabilityStatus?.status
+      // Cookieless clients (VISIONOS / ANDROID_VR) return UNPLAYABLE / LOGIN_REQUIRED / 400 when
+      // paired with a stale or account-bound visitorData; mint a fresh guest visitorData once and
+      // immediately retry this client before rolling into slower PoToken/cipher clients.
+      if (!client.loginSupported && status != "OK" && !guestVisitorRefreshed) {
+        guestVisitorRefreshed = true
+        val refreshed = YouTube.getGuestVisitorData(forceRefresh = true)
+        if (!refreshed.isNullOrBlank() && refreshed != initialVisitorOverride) {
+          guestVisitorData = refreshed
+          Timber.tag(TAG).w("Refreshing guest visitorData and retrying ${client.clientName} for $videoId")
+          streamPlayerResponse =
+            fetchPlayer(refreshed)
+              .onFailure {
+                val msg = "${client.clientName}-retry:playerError(${it.javaClass.simpleName})"
+                fallbackDiagnostics += msg
+                Timber.tag(TAG).w("Fallback $msg for $videoId: ${it.message}")
+              }
+              .getOrNull()
+          status = streamPlayerResponse?.playabilityStatus?.status
+        }
+      }
 
+      if (streamPlayerResponse == null) continue
+      if (status != "OK") {
+        val msg = "${client.clientName}:status=$status"
+        fallbackDiagnostics += msg
+        Timber.tag(TAG).w("Fallback $msg for $videoId")
+        continue
+      }
+
+      val directCandidate = findFormat(streamPlayerResponse, audioQuality, connectivityManager)
+      val hasDirectOrCipherUrl =
+        directCandidate != null &&
+          (!directCandidate.url.isNullOrEmpty() ||
+            !(directCandidate.signatureCipher ?: directCandidate.cipher).isNullOrEmpty())
       val responseToUse =
-        if (wasOriginallyAgeRestricted) {
+        if (wasOriginallyAgeRestricted || hasDirectOrCipherUrl) {
           streamPlayerResponse
         } else {
           YouTube.newPipePlayer(videoId, streamPlayerResponse) ?: streamPlayerResponse
         }
 
-      val format = findFormat(responseToUse, audioQuality, connectivityManager) ?: continue
+      val format =
+        findFormat(responseToUse, audioQuality, connectivityManager)
+          ?: run {
+            val msg = "${client.clientName}:noFormat"
+            fallbackDiagnostics += msg
+            Timber.tag(TAG).w("Fallback $msg for $videoId")
+            continue
+          }
       val urlAndHeaders =
         findUrlOrNull(
           format = format,
@@ -399,7 +463,13 @@ object YTPlayerUtils {
           playerResponse = responseToUse,
           skipNewPipe = wasOriginallyAgeRestricted,
           tryInnerTubeX = false,
-        ) ?: continue
+        )
+          ?: run {
+            val msg = "${client.clientName}:noUrl"
+            fallbackDiagnostics += msg
+            Timber.tag(TAG).w("Fallback $msg for $videoId")
+            continue
+          }
 
       var streamUrl = urlAndHeaders.first
       val needsNTransform =
@@ -429,7 +499,10 @@ object YTPlayerUtils {
       val accepted =
         isPrivatelyOwned ||
           validateStatus(streamUrl, format.contentLength, "fallback=${client.clientName}")
-      if (!accepted) continue
+      if (!accepted) {
+        fallbackDiagnostics += "${client.clientName}:rejected(pot=${!streamingPot.isNullOrBlank()})"
+        continue
+      }
 
       val headers = urlAndHeaders.second ?: PlayerClient.forStreamUrl(streamUrl).mediaHeaders()
       PlaybackLogManager.log(
@@ -451,7 +524,15 @@ object YTPlayerUtils {
       )
     }
 
-    throw (primaryFailure ?: Exception("No playable stream found for $videoId"))
+    val summary =
+      if (fallbackDiagnostics.isEmpty()) "No fallback client eligible"
+      else fallbackDiagnostics.joinToString(", ")
+    Timber.tag(TAG).e("All playback fallbacks exhausted for $videoId (loggedIn=$isLoggedIn): $summary")
+    if (primaryFailure != null) {
+      primaryFailure.addSuppressed(IllegalStateException("Fallback failures for $videoId: $summary"))
+      throw primaryFailure
+    }
+    throw Exception("No playable stream found for $videoId ($summary)")
   }
 
   suspend fun playerResponseForMetadata(
@@ -568,8 +649,6 @@ object YTPlayerUtils {
       for ((k, v) in extraHeaders) {
         requestBuilder.header(k, v)
       }
-
-      YouTube.cookie?.let { cookie -> requestBuilder.addHeader("Cookie", cookie) }
 
       val response = httpClient.newCall(requestBuilder.build()).execute()
       response.close()

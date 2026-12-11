@@ -44,6 +44,8 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
+import okhttp3.MediaType.Companion.toMediaTypeOrNull
+import okhttp3.ResponseBody.Companion.toResponseBody
 import timber.log.Timber
 
 /**
@@ -71,6 +73,7 @@ object InnerTubeXResolver {
     val contentLength: Long? = null,
   )
 
+  private var appContext: Context? = null
   private var prefs: SharedPreferences? = null
   private var poTokens: PoTokenGenerator? = null
   private var playerDir: File? = null
@@ -80,15 +83,18 @@ object InnerTubeXResolver {
 
   fun init(context: Context) {
     val app = context.applicationContext
+    appContext = app
     prefs = app.getSharedPreferences("innertubex_player_config", Context.MODE_PRIVATE)
     poTokens = PoTokenGenerator()
     playerDir = File(app.filesDir, "innertubex_players").apply { mkdirs() }
     scope.launch { warm(WARM_DELAY_MS) }
   }
 
-  private fun syncSessionFromYouTube() {
+  private suspend fun syncSessionFromYouTube(forceGuestRefresh: Boolean = false) {
     innerTube.cookie = com.music.innertube.YouTube.cookie
-    innerTube.visitorData = com.music.innertube.YouTube.visitorData
+    innerTube.visitorData =
+      com.music.innertube.YouTube.getGuestVisitorData(forceRefresh = forceGuestRefresh)
+        ?: com.music.innertube.YouTube.visitorData
     innerTube.dataSyncId = com.music.innertube.YouTube.dataSyncId
     val ytLocale = com.music.innertube.YouTube.locale
     innerTube.locale =
@@ -179,14 +185,21 @@ object InnerTubeXResolver {
         videoId: String,
         visitorData: String,
         cookie: String?,
-      ): PoTokenResult? =
-        poTokens?.getWebClientPoToken(videoId, visitorData)?.let { token ->
+      ): PoTokenResult? {
+        val sessionId =
+          if (!cookie.isNullOrBlank()) {
+            com.music.innertube.YouTube.dataSyncId?.takeIf { it.isNotBlank() } ?: visitorData
+          } else {
+            visitorData
+          }
+        return poTokens?.getWebClientPoToken(videoId, sessionId)?.let { token ->
           PoTokenResult(
             playerRequestToken = token.playerRequestPoToken,
             streamingDataToken = token.streamingDataPoToken,
             visitorData = visitorData,
           )
         }
+      }
 
       override suspend fun close() {}
     }
@@ -196,6 +209,32 @@ object InnerTubeXResolver {
       engine {
         config {
           applyYouTubeNetworkConfig()
+          addInterceptor { chain ->
+            val request = chain.request()
+            val url = request.url.toString()
+            val isPlayerJs =
+              request.method.equals("GET", ignoreCase = true) &&
+                request.header("Range").isNullOrBlank() &&
+                request.url.host.endsWith("youtube.com") &&
+                request.url.encodedPath.let { it.contains("/s/player/") && it.endsWith(".js") }
+            if (isPlayerJs) {
+              val ua = request.header("User-Agent") ?: "Mozilla/5.0"
+              val js =
+                echo.music.iad1tya.utils.cipher.PlayerJsFetcher.fetchPlayerJsForUrl(url, ua)
+              if (js != null) {
+                return@addInterceptor okhttp3.Response.Builder()
+                  .request(request)
+                  .protocol(okhttp3.Protocol.HTTP_1_1)
+                  .code(200)
+                  .message("OK")
+                  .body(
+                    js.toResponseBody("text/javascript; charset=utf-8".toMediaTypeOrNull()),
+                  )
+                  .build()
+              }
+            }
+            chain.proceed(request)
+          }
         }
       }
       install(ContentNegotiation) {
@@ -208,7 +247,7 @@ object InnerTubeXResolver {
         )
       }
       install(HttpTimeout) {
-        requestTimeoutMillis = 30_000
+        requestTimeoutMillis = 45_000
         connectTimeoutMillis = 15_000
         socketTimeoutMillis = 20_000
       }
@@ -243,19 +282,32 @@ object InnerTubeXResolver {
       override val sourceUrl: String = PLAYER_CONFIG_URL
       override val defaultSourceUrl: String = PLAYER_CONFIG_URL
       override var cachedJson: String
-        get() = prefs?.getString("json", "").orEmpty()
+        get() =
+          prefs?.getString("json", "")?.takeIf { it.isNotBlank() }
+            ?: echo.music.iad1tya.utils.cipher.PlayerConfigStore.readRawConfigJson(appContext)
+              .orEmpty()
         set(value) {
           prefs?.edit()?.putString("json", value)?.apply()
         }
 
       override var cachedAtMs: Long
-        get() = prefs?.getLong("cached_at_ms", 0L) ?: 0L
+        get() {
+          val stored = prefs?.getLong("cached_at_ms", 0L) ?: 0L
+          if (stored > 0L) return stored
+          return if (
+            echo.music.iad1tya.utils.cipher.PlayerConfigStore.readRawConfigJson(appContext) != null
+          ) {
+            System.currentTimeMillis() - 60_000L
+          } else {
+            0L
+          }
+        }
         set(value) {
           prefs?.edit()?.putLong("cached_at_ms", value)?.apply()
         }
 
       override var cachedSourceUrl: String
-        get() = prefs?.getString("source_url", "").orEmpty()
+        get() = prefs?.getString("source_url", "")?.takeIf { it.isNotBlank() } ?: PLAYER_CONFIG_URL
         set(value) {
           prefs?.edit()?.putString("source_url", value)?.apply()
         }
@@ -341,12 +393,14 @@ object InnerTubeXResolver {
         } ?: return null
       } catch (e: TimeoutCancellationException) {
         coroutineContext.ensureActive()
+        com.music.innertube.YouTube.invalidateGuestVisitorData()
         degradedUntilElapsedMs = SystemClock.elapsedRealtime() + DEGRADED_COOLDOWN_MS
         val detail = "videoId=$videoId timed out after ${EXTRACT_TIMEOUT_MS}ms; switching to fallback"
         Timber.tag(TAG).w("InnerTubeX extract timeout: $detail")
         PlaybackLogManager.log(PlaybackLogLevel.WARNING, "InnerTubeX timeout", detail)
         throw StreamResolveTimeoutException(detail)
       } catch (e: StreamResolveException) {
+        com.music.innertube.YouTube.invalidateGuestVisitorData()
         val attemptsSummary =
           e.diagnostics?.attempts?.joinToString("; ") { it.toString() }.orEmpty()
         val detail =
@@ -424,13 +478,13 @@ object InnerTubeXResolver {
   }
 
   private const val PLAYER_CONFIG_URL =
-    "https://raw.githubusercontent.com/MetrolistGroup/faraday/master/registry/player_configs.json"
+    "https://cdn.jsdelivr.net/gh/MetrolistGroup/faraday@master/registry/player_configs.json"
   private const val LOW_KBPS = 64
-  private const val EXTRACT_TIMEOUT_MS = 10_000L
+  private const val EXTRACT_TIMEOUT_MS = 7_000L
   private const val DEGRADED_COOLDOWN_MS = 120_000L
   private const val EXCLUDE_MS = 10 * 60 * 1000L
   private const val MAX_REMEMBERED = 64
   /** Off the cold-start path; wait until startup UI frames have settled. */
-  private const val WARM_DELAY_MS = 8_000L
+  private const val WARM_DELAY_MS = 3_500L
   private const val KEPT_PLAYERS = 3
 }

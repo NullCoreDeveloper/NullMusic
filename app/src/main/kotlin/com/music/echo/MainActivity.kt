@@ -222,6 +222,7 @@ import echo.music.iad1tya.ui.theme.echomusicTheme
 import echo.music.iad1tya.ui.theme.extractThemeColor
 import echo.music.iad1tya.ui.utils.appBarScrollBehavior
 import echo.music.iad1tya.ui.utils.resetHeightOffset
+import echo.music.iad1tya.utils.PreferencesCache
 import echo.music.iad1tya.utils.SyncUtils
 import echo.music.iad1tya.utils.dataStore
 import echo.music.iad1tya.utils.get
@@ -296,6 +297,11 @@ class MainActivity : ComponentActivity() {
     object : ServiceConnection {
       override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
         if (service is MusicBinder) {
+          try {
+            startService(Intent(this@MainActivity, echo.music.iad1tya.playback.MusicService::class.java))
+          } catch (e: Exception) {
+            Timber.e(e, "Failed to keep MusicService started from MainActivity")
+          }
           try {
             playerConnection =
               PlayerConnection(this@MainActivity, service, database, lifecycleScope)
@@ -413,12 +419,6 @@ class MainActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     installSplashScreen()
     super.onCreate(savedInstanceState)
-
-    try {
-      startService(Intent(this, echo.music.iad1tya.playback.MusicService::class.java))
-    } catch (e: Exception) {
-      timber.log.Timber.e(e, "Failed to pre-start MusicService for warmup")
-    }
 
     window.decorView.layoutDirection = View.LAYOUT_DIRECTION_LTR
     WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -846,19 +846,15 @@ class MainActivity : ComponentActivity() {
         val bottomInsetDp = WindowInsets.systemBars.asPaddingValues().calculateBottomPadding()
 
         val navController = rememberNavController()
-        val blockedArtists by
-          dataStore.data
-            .map { it[BlockedArtistsKey] ?: emptySet() }
-            .collectAsState(initial = emptySet())
-        LaunchedEffect(blockedArtists) {
-          com.music.innertube.YouTube.blockedArtists = blockedArtists
-        }
-        val dislikedSongs by
-          dataStore.data
-            .map { it[DislikedSongsKey] ?: emptySet() }
-            .collectAsState(initial = emptySet())
-        LaunchedEffect(dislikedSongs) {
-          com.music.innertube.YouTube.dislikedSongs = dislikedSongs
+        LaunchedEffect(Unit) {
+          withContext(Dispatchers.IO) {
+            PreferencesCache.flow(context)
+              .filterNotNull()
+              .collect { prefs ->
+                com.music.innertube.YouTube.blockedArtists = prefs[BlockedArtistsKey] ?: emptySet()
+                com.music.innertube.YouTube.dislikedSongs = prefs[DislikedSongsKey] ?: emptySet()
+              }
+          }
         }
         val homeViewModel: HomeViewModel = hiltViewModel()
         val accountImageUrl by homeViewModel.accountImageUrl.collectAsState()

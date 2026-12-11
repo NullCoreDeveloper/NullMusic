@@ -169,6 +169,7 @@ import echo.music.iad1tya.ui.screens.settings.DiscordPresenceManager
 import echo.music.iad1tya.utils.CoilBitmapLoader
 import echo.music.iad1tya.utils.NetworkConnectivityObserver
 import echo.music.iad1tya.utils.PodcastProgress
+import echo.music.iad1tya.utils.PreferencesCache
 import echo.music.iad1tya.utils.ScrobbleManager
 import echo.music.iad1tya.utils.YTPlayerUtils
 import echo.music.iad1tya.utils.YTPlayerUtils.PlaybackData
@@ -209,6 +210,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flatMapLatest
@@ -860,8 +862,9 @@ class MusicService : MediaLibraryService(), Player.Listener, PlaybackStatsListen
 
     scrobbleManager = ScrobbleManager(scope)
 
-    scope.launch {
-      dataStore.data
+    val prefsFlow = PreferencesCache.flow(this@MusicService).filterNotNull()
+    scope.launch(Dispatchers.IO) {
+      prefsFlow
         .map {
           (try {
             it[EnableLastFMScrobblingKey]
@@ -872,8 +875,8 @@ class MusicService : MediaLibraryService(), Player.Listener, PlaybackStatsListen
         .distinctUntilChanged()
         .collect { scrobbleManager?.enableScrobbling = it }
     }
-    scope.launch {
-      dataStore.data
+    scope.launch(Dispatchers.IO) {
+      prefsFlow
         .map {
           (try {
             it[LastFMUseNowPlaying]
@@ -884,8 +887,8 @@ class MusicService : MediaLibraryService(), Player.Listener, PlaybackStatsListen
         .distinctUntilChanged()
         .collect { scrobbleManager?.useNowPlaying = it }
     }
-    scope.launch {
-      dataStore.data
+    scope.launch(Dispatchers.IO) {
+      prefsFlow
         .map {
           (try {
             it[LastFMUseSendLikes]
@@ -896,8 +899,8 @@ class MusicService : MediaLibraryService(), Player.Listener, PlaybackStatsListen
         .distinctUntilChanged()
         .collect { scrobbleManager?.useSendLikes = it }
     }
-    scope.launch {
-      dataStore.data
+    scope.launch(Dispatchers.IO) {
+      prefsFlow
         .map {
           (try {
             it[LastFMSessionKey]
@@ -983,7 +986,9 @@ class MusicService : MediaLibraryService(), Player.Listener, PlaybackStatsListen
     usbDacManager.register()
 
     scope.launch {
-      val prefs = withContext(Dispatchers.IO) { dataStore.data.first() }
+      val prefs =
+        PreferencesCache.latest
+          ?: withContext(Dispatchers.IO) { dataStore.data.first().also { PreferencesCache.update(it) } }
       player.repeatMode = prefs[RepeatModeKey] ?: REPEAT_MODE_OFF
       if (prefs[RememberShuffleAndRepeatKey] ?: true) {
         player.shuffleModeEnabled = prefs[ShuffleModeKey] ?: false
@@ -1002,18 +1007,23 @@ class MusicService : MediaLibraryService(), Player.Listener, PlaybackStatsListen
       }
     }
 
-    scope.launch {
+    scope.launch(Dispatchers.IO) {
       eqProfileRepository.activeProfile.collect { profile ->
         if (profile != null) {
           val result = dspController.applyProfile(profile)
-          if (result.isSuccess && player.playbackState == Player.STATE_READY && player.isPlaying) {
-
-            player.seekTo(player.currentPosition)
+          if (result.isSuccess) {
+            withContext(Dispatchers.Main) {
+              if (player.playbackState == Player.STATE_READY && player.isPlaying) {
+                player.seekTo(player.currentPosition)
+              }
+            }
           }
         } else {
           dspController.disableEqualizer()
-          if (player.playbackState == Player.STATE_READY && player.isPlaying) {
-            player.seekTo(player.currentPosition)
+          withContext(Dispatchers.Main) {
+            if (player.playbackState == Player.STATE_READY && player.isPlaying) {
+              player.seekTo(player.currentPosition)
+            }
           }
         }
       }
@@ -1027,14 +1037,16 @@ class MusicService : MediaLibraryService(), Player.Listener, PlaybackStatsListen
       }
     }
 
-    scope.launch {
-      dataStore.data
+    scope.launch(Dispatchers.IO) {
+      prefsFlow
         .map { it[EnableBitPerfectUsbDacKey] ?: false }
         .distinctUntilChanged()
         .collect { enabled ->
           isBitPerfectEnabled = enabled
-          if (player.playbackState == Player.STATE_READY && player.isPlaying) {
-            player.seekTo(player.currentPosition)
+          withContext(Dispatchers.Main) {
+            if (player.playbackState == Player.STATE_READY && player.isPlaying) {
+              player.seekTo(player.currentPosition)
+            }
           }
         }
     }
@@ -1055,8 +1067,8 @@ class MusicService : MediaLibraryService(), Player.Listener, PlaybackStatsListen
       }
     }
 
-    scope.launch {
-      dataStore.data
+    scope.launch(Dispatchers.IO) {
+      prefsFlow
         .map {
           val listenBrainz = it[echo.music.iad1tya.constants.ListenBrainzEnabledKey] ?: false
           val dataSaver = it[echo.music.iad1tya.constants.DataSaverEnabledKey] ?: false
@@ -1066,8 +1078,8 @@ class MusicService : MediaLibraryService(), Player.Listener, PlaybackStatsListen
         .collect { listenBrainzEnabled = it }
     }
 
-    scope.launch {
-      dataStore.data
+    scope.launch(Dispatchers.IO) {
+      prefsFlow
         .map { it[echo.music.iad1tya.constants.ListenBrainzTokenKey] ?: "" }
         .distinctUntilChanged()
         .collect { listenBrainzToken = it }

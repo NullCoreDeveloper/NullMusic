@@ -28,6 +28,13 @@ import kotlin.io.encoding.ExperimentalEncodingApi
 import kotlinx.coroutines.delay
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
 
 /** Provide access to InnerTube endpoints. For making HTTP requests, not parsing response. */
 @OptIn(ExperimentalEncodingApi::class)
@@ -138,7 +145,11 @@ class InnerTube {
       }
     }
 
-  private fun HttpRequestBuilder.ytClient(client: YouTubeClient, setLogin: Boolean = false) {
+  private fun HttpRequestBuilder.ytClient(
+    client: YouTubeClient,
+    setLogin: Boolean = false,
+    visitorDataOverride: String? = null,
+  ) {
     contentType(ContentType.Application.Json)
     headers {
       append("X-Goog-Api-Format-Version", "1")
@@ -156,7 +167,7 @@ class InnerTube {
       // URL — *require* it. Without one they answer UNPLAYABLE / LOGIN_REQUIRED with zero
       // formats. `dataSyncId` is the genuinely account-scoped identifier and stays gated on
       // `loginSupported` in YouTubeClient.toContext (`onBehalfOfUser`).
-      visitorData?.let { append("X-Goog-Visitor-Id", it) }
+      (visitorDataOverride ?: visitorData)?.let { append("X-Goog-Visitor-Id", it) }
       if (setLogin && client.loginSupported) {
         cookie?.let { cookie ->
           append("cookie", cookie)
@@ -229,14 +240,16 @@ class InnerTube {
     playlistId: String?,
     signatureTimestamp: Int?,
     poToken: String? = null,
+    visitorDataOverride: String? = null,
   ) = withRetry {
+    val effectiveVisitorData = visitorDataOverride ?: visitorData
     httpClient.post("player") {
-      ytClient(client, setLogin = true)
+      ytClient(client, setLogin = true, visitorDataOverride = effectiveVisitorData)
       setBody(
         PlayerBody(
           // Must stay consistent with the X-Goog-Visitor-Id header set in ytClient.
           context =
-            client.toContext(locale, visitorData, dataSyncId).let {
+            client.toContext(locale, effectiveVisitorData, dataSyncId).let {
               if (client.isEmbedded) {
                 it.copy(
                   thirdParty =
@@ -260,6 +273,39 @@ class InnerTube {
       )
     }
   }
+
+  /**
+   * Mints a fresh unauthenticated visitorData string from YouTube Music's `visitor_id` endpoint.
+   */
+  suspend fun fetchGuestVisitorId(): String? = runCatching {
+    val response =
+      withRetry {
+        httpClient.post("visitor_id") {
+          contentType(ContentType.Application.Json)
+          userAgent(YouTubeClient.USER_AGENT_WEB)
+          parameter("prettyPrint", false)
+          setBody(
+            buildJsonObject {
+              putJsonObject("context") {
+                putJsonObject("client") {
+                  put("clientName", YouTubeClient.WEB_REMIX.clientName)
+                  put("clientVersion", YouTubeClient.WEB_REMIX.clientVersion)
+                  put("hl", locale.hl)
+                  put("gl", locale.gl)
+                }
+              }
+            },
+          )
+        }
+      }
+    response
+      .body<JsonObject>()["responseContext"]
+      ?.jsonObject
+      ?.get("visitorData")
+      ?.jsonPrimitive
+      ?.contentOrNull
+      ?.takeIf { it.isNotBlank() }
+  }.getOrNull()
 
   suspend fun registerPlayback(
     url: String,

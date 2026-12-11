@@ -81,6 +81,8 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * Parse useful data with [InnerTube] sending requests. Modified from
@@ -139,11 +141,55 @@ object YouTube {
       innerTube.ipVersion = value
     }
 
+  private val guestVisitorMutex = Mutex()
+  @Volatile private var cachedGuestVisitorData: String? = null
+  @Volatile private var cachedGuestVisitorAtMs: Long = 0L
+  private const val GUEST_VISITOR_TTL_MS = 30 * 60 * 1000L
+
   suspend fun refreshVisitorData(): Result<String> = visitorData().onSuccess { visitorData = it }
+
+  /**
+   * Returns a fresh unauthenticated `visitorData` suitable for cookieless stream clients such as
+   * VISIONOS / ANDROID_VR even when the user is signed in with a long-lived account cookie.
+   */
+  suspend fun getGuestVisitorData(forceRefresh: Boolean = false): String? {
+    val now = System.currentTimeMillis()
+    val cached = cachedGuestVisitorData
+    if (
+      !forceRefresh &&
+        cached != null &&
+        now - cachedGuestVisitorAtMs in 0L until GUEST_VISITOR_TTL_MS
+    ) {
+      return cached
+    }
+    return guestVisitorMutex.withLock {
+      val current = cachedGuestVisitorData
+      val recheckNow = System.currentTimeMillis()
+      if (
+        !forceRefresh &&
+          current != null &&
+          recheckNow - cachedGuestVisitorAtMs in 0L until GUEST_VISITOR_TTL_MS
+      ) {
+        return@withLock current
+      }
+      val fetched = innerTube.fetchGuestVisitorId() ?: visitorData().getOrNull()
+      if (!fetched.isNullOrBlank()) {
+        cachedGuestVisitorData = fetched
+        cachedGuestVisitorAtMs = System.currentTimeMillis()
+      }
+      fetched ?: current ?: visitorData
+    }
+  }
+
+  fun invalidateGuestVisitorData() {
+    cachedGuestVisitorData = null
+    cachedGuestVisitorAtMs = 0L
+  }
 
   fun clearGuestSession() {
     visitorData = null
     dataSyncId = null
+    invalidateGuestVisitorData()
   }
 
   suspend fun searchSuggestions(query: String): Result<SearchSuggestions> = runCatching {
@@ -1955,9 +2001,10 @@ object YouTube {
     client: YouTubeClient,
     signatureTimestamp: Int? = null,
     poToken: String? = null,
+    visitorDataOverride: String? = null,
   ): Result<PlayerResponse> = runCatching {
     innerTube
-      .player(client, videoId, playlistId, signatureTimestamp, poToken)
+      .player(client, videoId, playlistId, signatureTimestamp, poToken, visitorDataOverride)
       .body<PlayerResponse>()
   }
 

@@ -29,16 +29,20 @@ import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.serialization.kotlinx.json.json
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
+import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import timber.log.Timber
 
@@ -277,20 +281,27 @@ object InnerTubeXResolver {
 
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+  /** Raised when InnerTubeX exceeds [EXTRACT_TIMEOUT_MS] so callers can switch to fallback cleanly. */
+  class StreamResolveTimeoutException(message: String) : Exception(message)
+
   /** What each minted URL was, so its fetch can be dressed and its refusal attributed. */
   private val minted = ConcurrentHashMap<String, Extracted>()
 
   /** Clients refused a track mid-playback, by videoId, and until when. */
   private val excluded = ConcurrentHashMap<String, ConcurrentHashMap<String, Long>>()
 
+  /** Deadline (elapsedRealtime) until which InnerTubeX is skipped after a stall/timeout. */
+  @Volatile private var degradedUntilElapsedMs: Long = 0L
+
   /**
    * InnerTubeX picks one format per ask and has no bitrate ceiling of its own: [maxKbps] only
    * chooses between its smallest and best rungs, and [requireM4a] asks for its best AAC-in-MP4.
    *
-   * @return a stream for [videoId], or null when every client InnerTubeX would try is refused or
-   *   [skipClients] has ruled it out.
+   * @return a stream for [videoId], or null when every client InnerTubeX would try is refused,
+   *   [skipClients] has ruled it out, or InnerTubeX is temporarily in cooldown after a timeout.
    * @throws com.metrolist.innertubex.extraction.StreamResolveException with a reason when
    *   InnerTubeX exhausted its catalog.
+   * @throws StreamResolveTimeoutException when InnerTubeX exceeds [EXTRACT_TIMEOUT_MS].
    */
   suspend fun extract(
     videoId: String,
@@ -298,25 +309,43 @@ object InnerTubeXResolver {
     skipClients: Set<String> = emptySet(),
     requireM4a: Boolean = false,
   ): Extracted? {
+    val now = SystemClock.elapsedRealtime()
+    if (now < degradedUntilElapsedMs) {
+      Timber.tag(TAG).d("InnerTubeX in degraded cooldown for $videoId; using fallback")
+      return null
+    }
     ensureCipherCacheConfigured()
     syncSessionFromYouTube()
     val stream =
       try {
-        extractor.extract(
-          videoId = videoId,
-          hints =
-            ContentHints()
-              .withStreamCapabilities(allowHls = false, allowSabr = false, allowBoundedRange = true),
-          excludedClients = excludedFor(videoId) + skipClients,
-          audioQuality =
-            when {
-              requireM4a -> AudioQuality.MP4
-              maxKbps <= LOW_KBPS -> AudioQuality.LOW
-              maxKbps > 160 -> AudioQuality.HIGH
-              else -> AudioQuality.AUTO
-            },
-          clientPlaybackNonce = generateClientPlaybackNonce(),
-        ) ?: return null
+        withTimeout(EXTRACT_TIMEOUT_MS) {
+          extractor.extract(
+            videoId = videoId,
+            hints =
+              ContentHints()
+                .withStreamCapabilities(
+                  allowHls = false,
+                  allowSabr = false,
+                  allowBoundedRange = true,
+                ),
+            excludedClients = excludedFor(videoId) + skipClients,
+            audioQuality =
+              when {
+                requireM4a -> AudioQuality.MP4
+                maxKbps <= LOW_KBPS -> AudioQuality.LOW
+                maxKbps > 160 -> AudioQuality.HIGH
+                else -> AudioQuality.AUTO
+              },
+            clientPlaybackNonce = generateClientPlaybackNonce(),
+          )
+        } ?: return null
+      } catch (e: TimeoutCancellationException) {
+        coroutineContext.ensureActive()
+        degradedUntilElapsedMs = SystemClock.elapsedRealtime() + DEGRADED_COOLDOWN_MS
+        val detail = "videoId=$videoId timed out after ${EXTRACT_TIMEOUT_MS}ms; switching to fallback"
+        Timber.tag(TAG).w("InnerTubeX extract timeout: $detail")
+        PlaybackLogManager.log(PlaybackLogLevel.WARNING, "InnerTubeX timeout", detail)
+        throw StreamResolveTimeoutException(detail)
       } catch (e: StreamResolveException) {
         val attemptsSummary =
           e.diagnostics?.attempts?.joinToString("; ") { it.toString() }.orEmpty()
@@ -331,6 +360,7 @@ object InnerTubeXResolver {
         PlaybackLogManager.log(PlaybackLogLevel.ERROR, "InnerTubeX extract failed", detail)
         throw e
       }
+    degradedUntilElapsedMs = 0L
     check(stream.sabrBootstrap == null) { "SABR is not supported by this playback engine" }
     val mime = stream.mimeType.orEmpty()
     val extracted =
@@ -381,6 +411,7 @@ object InnerTubeXResolver {
   fun onSessionChanged() {
     excluded.clear()
     minted.clear()
+    degradedUntilElapsedMs = 0L
     // A new cookie or visitor means a new player config and PoToken binding.
     if (prefs != null) warm(0)
   }
@@ -395,6 +426,8 @@ object InnerTubeXResolver {
   private const val PLAYER_CONFIG_URL =
     "https://raw.githubusercontent.com/ZemerTeam/zemer-cipher/master/library/src/main/assets/player_configs.json"
   private const val LOW_KBPS = 64
+  private const val EXTRACT_TIMEOUT_MS = 10_000L
+  private const val DEGRADED_COOLDOWN_MS = 120_000L
   private const val EXCLUDE_MS = 10 * 60 * 1000L
   private const val MAX_REMEMBERED = 64
   /** Off the cold-start path; the first tap on a track is rarely sooner. */

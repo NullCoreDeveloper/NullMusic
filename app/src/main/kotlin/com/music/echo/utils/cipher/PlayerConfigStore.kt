@@ -52,6 +52,12 @@ object PlayerConfigStore {
    */
   private val REMOTE_URL by lazy {
     val encoded =
+      "aHR0cHM6Ly9jZG4uanNkZWxpdnIubmV0L2doL01ldHJvbGlzdEdyb3VwL2ZhcmFkYXlAbWFzdGVyL3JlZ2lzdHJ5L3BsYXllcl9jb25maWdzLmpzb24="
+    String(Base64.decode(encoded, Base64.DEFAULT), StandardCharsets.UTF_8)
+  }
+
+  private val FALLBACK_REMOTE_URL by lazy {
+    val encoded =
       "aHR0cHM6Ly9yYXcuZ2l0aHVidXNlcmNvbnRlbnQuY29tL01ldHJvbGlzdEdyb3VwL2ZhcmFkYXkvbWFzdGVyL3JlZ2lzdHJ5L3BsYXllcl9jb25maWdzLmpzb24="
     String(Base64.decode(encoded, Base64.DEFAULT), StandardCharsets.UTF_8)
   }
@@ -137,7 +143,24 @@ object PlayerConfigStore {
   // Built once on first use (mirrors PlayerJsFetcher's single client) so config refreshes
   // reuse one connection pool/dispatcher instead of allocating a fresh client per fetch.
   private val httpClient: OkHttpClient by lazy {
-    OkHttpClient.Builder().apply { YouTube.proxy?.let { proxy(it) } }.build()
+    OkHttpClient.Builder()
+      .connectTimeout(6, java.util.concurrent.TimeUnit.SECONDS)
+      .readTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
+      .apply { YouTube.proxy?.let { proxy(it) } }
+      .build()
+  }
+
+  /**
+   * Returns raw Faraday schema v1 JSON from the cached remote file if present, else the bundled
+   * asset so other subsystems (such as InnerTubeX) can share the same local table without
+   * waiting on GitHub.
+   */
+  fun readRawConfigJson(context: Context? = appContext): String? {
+    cacheFile()?.takeIf { it.exists() }?.let { file ->
+      runCatching { file.readText() }.getOrNull()?.takeIf { it.isNotBlank() }?.let { return it }
+    }
+    val ctx = context ?: return null
+    return runCatching { loadBundledJson(ctx) }.getOrNull()?.takeIf { it.isNotBlank() }
   }
 
   /**
@@ -291,11 +314,15 @@ object PlayerConfigStore {
    */
   private fun fetchAndApply(): Boolean {
     lastAttemptReachedServer = false
+    val etag = readMeta()?.first
+    return fetchFromUrl(REMOTE_URL, etag) || fetchFromUrl(FALLBACK_REMOTE_URL, etag)
+  }
+
+  private fun fetchFromUrl(url: String, etag: String?): Boolean {
     try {
-      val etag = readMeta()?.first
       val request =
         Request.Builder()
-          .url(REMOTE_URL)
+          .url(url)
           .header("User-Agent", "Mozilla/5.0")
           .apply { if (!etag.isNullOrEmpty()) header("If-None-Match", etag) }
           .build()
@@ -308,7 +335,7 @@ object PlayerConfigStore {
           return false
         }
         if (!response.isSuccessful) {
-          Timber.tag(TAG).w("Remote config fetch HTTP ${response.code} — keeping previous configs")
+          Timber.tag(TAG).w("Remote config fetch HTTP ${response.code} from $url — keeping previous configs")
           return false
         }
 
@@ -337,7 +364,7 @@ object PlayerConfigStore {
         return applyRemote(remote, body, response.header("ETag").orEmpty())
       }
     } catch (e: Exception) {
-      Timber.tag(TAG).w(e, "Remote config fetch failed: ${e.message} — keeping previous configs")
+      Timber.tag(TAG).w(e, "Remote config fetch failed ($url): ${e.message}")
       return false
     }
   }

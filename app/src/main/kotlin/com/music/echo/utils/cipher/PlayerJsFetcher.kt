@@ -1,7 +1,12 @@
 package echo.music.iad1tya.utils.cipher
 
 import com.music.innertube.YouTube
+import echo.music.iad1tya.utils.applyYouTubeNetworkConfig
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.util.concurrent.Callable
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -20,11 +25,28 @@ object PlayerJsFetcher {
   private const val PLAYER_JS_URL_TEMPLATE =
     "https://www.youtube.com/s/player/%s/player_ias.vflset/en_GB/base.js"
   private const val CACHE_TTL_MS = 6 * 60 * 60 * 1000L // 6 hours
+  private const val CHUNK_SIZE_BYTES = 128 * 1024
+  private const val CHUNK_MAX_ATTEMPTS = 3
+  private const val DEFAULT_USER_AGENT =
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
 
-  private val httpClient = OkHttpClient.Builder().proxy(YouTube.proxy).build()
+  internal val httpClient: OkHttpClient by lazy {
+    OkHttpClient.Builder()
+      .connectTimeout(8, TimeUnit.SECONDS)
+      .readTimeout(8, TimeUnit.SECONDS)
+      .applyYouTubeNetworkConfig()
+      .build()
+  }
+
+  private val chunkExecutor by lazy {
+    Executors.newFixedThreadPool(4) { runnable ->
+      Thread(runnable, "player-js-chunk").apply { isDaemon = true }
+    }
+  }
 
   // Regex to extract player hash from iframe_api response
   private val PLAYER_HASH_REGEX = Regex("""\\?/s\\?/player\\?/([a-zA-Z0-9_-]+)\\?/""")
+  private val PLAYER_URL_HASH_REGEX = Regex("""/s/player/([a-zA-Z0-9_-]+)/""")
 
   // Serializes cache mutations: getPlayerJs has unsynchronized concurrent callers, and an
   // unlocked writeToCache purge racing another writer's writeAtomic tmp window would delete
@@ -246,32 +268,220 @@ object PlayerJsFetcher {
     return hash
   }
 
+  private val inflightUrlLocks = java.util.concurrent.ConcurrentHashMap<String, Any>()
+
+  internal fun extractPlayerHashFromUrl(url: String): String? =
+    PLAYER_URL_HASH_REGEX.find(url)?.groupValues?.getOrNull(1)
+
+  /**
+   * Resolves a player JS [url] using the local cache when the URL matches the currently cached
+   * player hash, falling back to a chunked Range download (to avoid ISP throttling on large
+   * YouTube player bundles) and persisting the result for [CipherDeobfuscator].
+   */
+  internal fun fetchPlayerJsForUrl(url: String, userAgent: String = DEFAULT_USER_AGENT): String? {
+    val hash = extractPlayerHashFromUrl(url)
+    if (hash != null) {
+      readCachedForHash(hash)?.let { return it }
+    }
+    val lock = inflightUrlLocks.computeIfAbsent(hash ?: url) { Any() }
+    synchronized(lock) {
+      if (hash != null) {
+        readCachedForHash(hash)?.let { return it }
+      }
+      val text = downloadTextWithRangeFallback(httpClient, url, userAgent) ?: return null
+      if (hash != null) {
+        runCatching {
+          val dir = getCacheDir()
+          if (!dir.exists()) dir.mkdirs()
+          writeToCache(hash, text)
+        }
+      }
+      return text
+    }
+  }
+
+  private fun readCachedForHash(hash: String): String? =
+    runCatching {
+      val cached = readFromCache() ?: return@runCatching null
+      if (cached.second == hash) cached.first else null
+    }.getOrNull()
+
   private fun downloadPlayerJs(hash: String): String? {
     val url = PLAYER_JS_URL_TEMPLATE.format(hash)
-    Timber.tag(TAG).d("Downloading player.js from: $url")
+    val lock = inflightUrlLocks.computeIfAbsent(hash) { Any() }
+    synchronized(lock) {
+      readCachedForHash(hash)?.let { return it }
+      Timber.tag(TAG).d("Downloading player.js from: $url")
+      return downloadTextWithRangeFallback(httpClient, url, DEFAULT_USER_AGENT)
+    }
+  }
 
-    val request =
-      Request.Builder()
-        .url(url)
-        .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
-        .build()
+  internal fun downloadTextWithRangeFallback(
+    client: OkHttpClient,
+    url: String,
+    userAgent: String = DEFAULT_USER_AGENT,
+    chunkSizeBytes: Int = CHUNK_SIZE_BYTES,
+  ): String? {
+    val chunked = downloadTextChunked(client, url, userAgent, chunkSizeBytes)
+    if (chunked.text != null) return chunked.text
+    if (chunked.rangeSupported) {
+      // Server accepted Range (HTTP 206) but a chunk still failed after retries; falling back to
+      // an unbounded single GET on the same throttled host will only stall again.
+      Timber.tag(TAG).w("Aborting fallback full GET for $url because Range is supported")
+      return null
+    }
 
+    Timber.tag(TAG).w("Range unavailable for $url; trying full GET")
+    val request = Request.Builder().url(url).header("User-Agent", userAgent).build()
     val body =
-      httpClient.newCall(request).execute().use { response ->
-        Timber.tag(TAG).d("player.js response: HTTP ${response.code}")
-        if (!response.isSuccessful) {
-          Timber.tag(TAG).e("player.js download HTTP ${response.code}")
-          return null
+      runCatching {
+        client.newCall(request).execute().use { response ->
+          Timber.tag(TAG).d("player.js response: HTTP ${response.code}")
+          if (!response.isSuccessful) {
+            Timber.tag(TAG).e("player.js download HTTP ${response.code}")
+            return@use null
+          }
+          response.body?.string()
         }
-        response.body?.string()
       }
+        .getOrNull()
     if (body == null) {
       Timber.tag(TAG).e("player.js response body is null")
       return null
     }
-
     Timber.tag(TAG).d("player.js downloaded: ${body.length} chars")
     return body
+  }
+
+  private data class ChunkedResult(val text: String?, val rangeSupported: Boolean)
+
+  private fun downloadTextChunked(
+    client: OkHttpClient,
+    url: String,
+    userAgent: String,
+    chunkSizeBytes: Int,
+  ): ChunkedResult {
+    val firstRequest =
+      Request.Builder()
+        .url(url)
+        .header("User-Agent", userAgent)
+        .header("Range", "bytes=0-${chunkSizeBytes - 1}")
+        .header("Accept-Encoding", "identity")
+        .build()
+
+    var firstBytes: ByteArray? = null
+    var totalLength = 0
+    for (attempt in 1..CHUNK_MAX_ATTEMPTS) {
+      try {
+        client.newCall(firstRequest).execute().use { response ->
+          if (response.code == 200) {
+            // Server ignored Range and returned the full payload directly.
+            val full = response.body?.string()?.takeIf { it.isNotEmpty() }
+            return ChunkedResult(full, rangeSupported = false)
+          }
+          if (response.code != 206) {
+            Timber.tag(TAG).w("player.js Range probe HTTP ${response.code} for $url")
+            return ChunkedResult(null, rangeSupported = false)
+          }
+          val contentRange = response.header("Content-Range")
+          val parsedTotal =
+            parseTotalLengthFromContentRange(contentRange)
+              ?: return ChunkedResult(null, rangeSupported = false)
+          val bytes = response.body?.bytes() ?: return ChunkedResult(null, rangeSupported = true)
+          if (bytes.isEmpty()) return ChunkedResult(null, rangeSupported = true)
+          if (bytes.size >= parsedTotal) {
+            return ChunkedResult(String(bytes, Charsets.UTF_8), rangeSupported = true)
+          }
+          firstBytes = bytes
+          totalLength = parsedTotal
+        }
+        break
+      } catch (e: Exception) {
+        Timber.tag(TAG).w("player.js Range probe attempt $attempt failed: ${e.message}")
+        if (attempt == CHUNK_MAX_ATTEMPTS) {
+          return ChunkedResult(null, rangeSupported = true)
+        }
+        Thread.sleep(150L)
+      }
+    }
+
+    val initialChunk = firstBytes ?: return ChunkedResult(null, rangeSupported = true)
+    val ranges = buildList {
+      var start = initialChunk.size
+      while (start < totalLength) {
+        val end = minOf(start + chunkSizeBytes - 1, totalLength - 1)
+        add(start to end)
+        start = end + 1
+      }
+    }
+
+    val chunkResults = Array<ByteArray?>(ranges.size) { null }
+    val tasks =
+      ranges.mapIndexed { idx, (start, end) ->
+        Callable {
+          var lastError: Exception? = null
+          for (attempt in 1..CHUNK_MAX_ATTEMPTS) {
+            try {
+              val chunkReq =
+                Request.Builder()
+                  .url(url)
+                  .header("User-Agent", userAgent)
+                  .header("Range", "bytes=$start-$end")
+                  .header("Accept-Encoding", "identity")
+                  .build()
+              client.newCall(chunkReq).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                  error("HTTP ${resp.code} for bytes=$start-$end")
+                }
+                val data = resp.body?.bytes() ?: error("Empty body for bytes=$start-$end")
+                val expected = end - start + 1
+                if (data.size != expected) {
+                  error("Short chunk for bytes=$start-$end: got ${data.size}, expected $expected")
+                }
+                chunkResults[idx] = data
+                return@Callable
+              }
+            } catch (e: Exception) {
+              lastError = e
+              if (attempt < CHUNK_MAX_ATTEMPTS) {
+                Thread.sleep(150L * attempt)
+              }
+            }
+          }
+          throw (lastError ?: IllegalStateException("Chunk $start-$end failed"))
+        }
+      }
+
+    try {
+      val futures = tasks.map { chunkExecutor.submit(it) }
+      futures.forEach { it.get() }
+    } catch (e: Exception) {
+      Timber.tag(TAG).w("player.js chunked fetch failed after retries: ${e.message}")
+      return ChunkedResult(null, rangeSupported = true)
+    }
+
+    val out = ByteArrayOutputStream(totalLength)
+    out.write(initialChunk)
+    for (part in chunkResults) {
+      val bytes = part ?: return ChunkedResult(null, rangeSupported = true)
+      out.write(bytes)
+    }
+    if (out.size() != totalLength) {
+      Timber.tag(TAG).w("player.js assembled size mismatch: ${out.size()} != $totalLength")
+      return ChunkedResult(null, rangeSupported = true)
+    }
+    val text = String(out.toByteArray(), Charsets.UTF_8)
+    Timber.tag(TAG).d("player.js chunked download complete: ${text.length} chars ($totalLength bytes)")
+    return ChunkedResult(text, rangeSupported = true)
+  }
+
+  internal fun parseTotalLengthFromContentRange(header: String?): Int? {
+    if (header.isNullOrBlank()) return null
+    val slashIdx = header.lastIndexOf('/')
+    if (slashIdx < 0 || slashIdx + 1 >= header.length) return null
+    val totalStr = header.substring(slashIdx + 1).trim()
+    if (totalStr == "*") return null
+    return totalStr.toIntOrNull()?.takeIf { it > 0 }
   }
 
   /** Debug method: Get cache information */

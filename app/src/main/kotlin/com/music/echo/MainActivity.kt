@@ -1405,51 +1405,27 @@ class MainActivity : ComponentActivity() {
                         }
                       }
                       IconButton(onClick = { showSettingDialoge = true }) {
-                        val profileRingTransition =
-                          rememberInfiniteTransition(label = "TopBarProfileRing")
-                        val profileRingAngle by
-                          profileRingTransition.animateFloat(
-                            initialValue = 0f,
-                            targetValue = 360f,
-                            animationSpec =
-                              infiniteRepeatable(
-                                animation = tween(12000, easing = LinearEasing),
-                                repeatMode = RepeatMode.Restart,
-                              ),
-                            label = "profileRingAngle",
+                        val profileRingBrush = remember {
+                          Brush.sweepGradient(
+                            listOf(
+                              Color(0xFFFF5252).copy(alpha = 0.85f),
+                              Color(0xFFFF7A8A).copy(alpha = 0.72f),
+                              Color(0xFFFF8E9E).copy(alpha = 0.85f),
+                              Color(0xFFFF6B6B).copy(alpha = 0.78f),
+                              Color(0xFFFF5252).copy(alpha = 0.85f),
+                            ),
                           )
-                        val profileRingAlpha by
-                          profileRingTransition.animateFloat(
-                            initialValue = 0.65f,
-                            targetValue = 1f,
-                            animationSpec =
-                              infiniteRepeatable(
-                                animation = tween(2400, easing = FastOutSlowInEasing),
-                                repeatMode = RepeatMode.Reverse,
-                              ),
-                            label = "profileRingAlpha",
-                          )
+                        }
                         Box(
                           modifier = Modifier.size(34.dp),
                           contentAlignment = Alignment.Center,
                         ) {
-                          // Light Red Story / Wrapped Ring with slight gentle animation
                           Box(
                             modifier =
                               Modifier.fillMaxSize()
-                                .rotate(profileRingAngle)
                                 .border(
                                   width = 2.dp,
-                                  brush =
-                                    Brush.sweepGradient(
-                                      listOf(
-                                        Color(0xFFFF5252).copy(alpha = profileRingAlpha),
-                                        Color(0xFFFF7A8A).copy(alpha = profileRingAlpha * 0.85f),
-                                        Color(0xFFFF8E9E).copy(alpha = profileRingAlpha),
-                                        Color(0xFFFF6B6B).copy(alpha = profileRingAlpha * 0.9f),
-                                        Color(0xFFFF5252).copy(alpha = profileRingAlpha),
-                                      ),
-                                    ),
+                                  brush = profileRingBrush,
                                   shape = CircleShape,
                                 ),
                           )

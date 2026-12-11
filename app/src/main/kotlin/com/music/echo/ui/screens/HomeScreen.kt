@@ -823,13 +823,18 @@ fun HomeScreen(
           )
         }
 
-      val episodesInProgress = rememberEpisodesInProgress(limit = 5)
-      val podcastsViewModel: PodcastsViewModel = hiltViewModel()
-      val followedPodcasts by podcastsViewModel.podcasts.collectAsState()
-      val newEpisodes by podcastsViewModel.newEpisodes.collectAsState()
-      LaunchedEffect(isPodcastPage, followedPodcasts) {
-        if (isPodcastPage) podcastsViewModel.loadNewEpisodes()
-      }
+      val pinnedSpeedDialIds by viewModel.pinnedSpeedDialIds.collectAsState()
+      val podcastHomeData =
+        if (isPodcastPage) {
+          val episodesInProgress = rememberEpisodesInProgress(limit = 5)
+          val podcastsViewModel: PodcastsViewModel = hiltViewModel()
+          val followedPodcasts by podcastsViewModel.podcasts.collectAsState()
+          val newEpisodes by podcastsViewModel.newEpisodes.collectAsState()
+          LaunchedEffect(followedPodcasts) { podcastsViewModel.loadNewEpisodes() }
+          Triple(followedPodcasts, episodesInProgress, newEpisodes)
+        } else {
+          null
+        }
 
       LazyColumn(
         state = lazylistState,
@@ -874,11 +879,11 @@ fun HomeScreen(
         }
 
         // The Podcast chip opens with the user's own podcasts; the music Home stays free of them.
-        if (isPodcastPage) {
+        if (podcastHomeData != null) {
           podcastHome(
-            followed = followedPodcasts,
-            inProgress = episodesInProgress,
-            newEpisodes = newEpisodes,
+            followed = podcastHomeData.first,
+            inProgress = podcastHomeData.second,
+            newEpisodes = podcastHomeData.third,
             navController = navController,
           )
         }
@@ -916,8 +921,7 @@ fun HomeScreen(
                       .windowInsetsPadding(
                         WindowInsets.systemBars.only(WindowInsetsSides.Horizontal),
                       )
-                      .padding(horizontal = 12.dp, vertical = 8.dp)
-                      .animateItem(),
+                      .padding(horizontal = 12.dp, vertical = 8.dp),
                 ) {
                   speedDialItems.take(HomeShortcutCount).chunked(columns).forEach { rowItems ->
                     Row(
@@ -925,8 +929,7 @@ fun HomeScreen(
                       modifier = Modifier.fillMaxWidth(),
                     ) {
                       rowItems.forEach { item ->
-                        val isPinned by
-                          database.speedDialDao.isPinned(item.id).collectAsState(initial = false)
+                        val isPinned = item.id in pinnedSpeedDialIds
                         HomeShortcutTile(
                           item = item,
                           isPinned = isPinned,
@@ -1021,7 +1024,7 @@ fun HomeScreen(
                       maxItemWidth = heroWidth,
                       itemSpacing = 8.dp,
                       contentPadding = PaddingValues(horizontal = 16.dp),
-                      modifier = Modifier.fillMaxWidth().height(360.dp).animateItem(),
+                      modifier = Modifier.fillMaxWidth().height(360.dp),
                     ) { index ->
                       val originalSong =
                         songs.getOrNull(index) ?: return@HorizontalCenteredHeroCarousel
@@ -1078,7 +1081,7 @@ fun HomeScreen(
                           model =
                             ImageRequest.Builder(LocalContext.current)
                               .data(localSong?.thumbnailUrl ?: song.thumbnailUrl)
-                              .crossfade(true)
+                              .crossfade(false)
                               .build(),
                           contentDescription = null,
                           contentScale = ContentScale.Crop,

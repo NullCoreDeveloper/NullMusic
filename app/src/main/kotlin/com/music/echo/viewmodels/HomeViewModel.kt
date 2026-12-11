@@ -227,6 +227,12 @@ constructor(
   val allLocalItems = MutableStateFlow<List<LocalItem>>(emptyList())
   val allYtItems = MutableStateFlow<List<YTItem>>(emptyList())
 
+  val pinnedSpeedDialIds: StateFlow<Set<String>> =
+    database.speedDialDao
+      .getAll()
+      .map { items -> items.map { it.id }.toSet() }
+      .stateIn(viewModelScope, SharingStarted.Lazily, emptySet())
+
   val speedDialItems: StateFlow<List<YTItem>> =
     combine(database.speedDialDao.getAll(), keepListening, quickPicks) {
         pinned,

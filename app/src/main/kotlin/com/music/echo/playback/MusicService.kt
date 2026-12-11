@@ -172,6 +172,7 @@ import echo.music.iad1tya.utils.PodcastProgress
 import echo.music.iad1tya.utils.ScrobbleManager
 import echo.music.iad1tya.utils.YTPlayerUtils
 import echo.music.iad1tya.utils.YTPlayerUtils.PlaybackData
+import echo.music.iad1tya.utils.applyYouTubeNetworkConfig
 import echo.music.iad1tya.utils.dataStore
 import echo.music.iad1tya.utils.get
 import echo.music.iad1tya.utils.isLocalMediaId
@@ -515,9 +516,18 @@ class MusicService : MediaLibraryService(), Player.Listener, PlaybackStatsListen
 
   lateinit var sleepTimer: SleepTimer
 
-  @Inject @PlayerCache lateinit var playerCache: SimpleCache
+  @Inject @PlayerCache lateinit var playerCacheLazy: dagger.Lazy<SimpleCache>
 
-  @Inject @DownloadCache lateinit var downloadCache: SimpleCache
+  @Inject @DownloadCache lateinit var downloadCacheLazy: dagger.Lazy<SimpleCache>
+
+  val playerCache: SimpleCache
+    get() = playerCacheLazy.get()
+
+  val downloadCache: SimpleCache
+    get() = downloadCacheLazy.get()
+
+  private val cacheDataSourceFactory: CacheDataSource.Factory by
+    lazy(LazyThreadSafetyMode.SYNCHRONIZED) { createCacheDataSource() }
 
   lateinit var player: ExoPlayer
     private set
@@ -4450,24 +4460,7 @@ class MusicService : MediaLibraryService(), Player.Listener, PlaybackStatsListen
         .connectTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
         .readTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
         .retryOnConnectionFailure(true)
-        .dns(
-          object : Dns {
-            override fun lookup(hostname: String): List<InetAddress> {
-              val addresses = Dns.SYSTEM.lookup(hostname)
-              return when (this@MusicService.ipVersion) {
-                IpVersion.IPV4 -> addresses.filter { it is Inet4Address }.ifEmpty { addresses }
-                IpVersion.IPV6 -> addresses.filter { it is Inet6Address }.ifEmpty { addresses }
-                IpVersion.AUTO -> addresses
-              }
-            }
-          },
-        )
-        .proxy(YouTube.proxy)
-        .proxyAuthenticator { _, response ->
-          YouTube.proxyAuth?.let { auth ->
-            response.request.newBuilder().header("Proxy-Authorization", auth).build()
-          } ?: response.request
-        }
+        .applyYouTubeNetworkConfig { this@MusicService.ipVersion }
         .build(),
     )
   }
@@ -4614,7 +4607,8 @@ class MusicService : MediaLibraryService(), Player.Listener, PlaybackStatsListen
   }
 
   private fun createDataSourceFactory(): DataSource.Factory {
-    return ResolvingDataSource.Factory(DefaultDataSource.Factory(this, createCacheDataSource())) {
+    val lazyCacheUpstream = DataSource.Factory { cacheDataSourceFactory.createDataSource() }
+    return ResolvingDataSource.Factory(DefaultDataSource.Factory(this, lazyCacheUpstream)) {
       dataSpec ->
       val mediaId = dataSpec.key ?: error("No media id")
       val resolutionGeneration = preferredAddonGeneration.get()
@@ -4975,6 +4969,12 @@ class MusicService : MediaLibraryService(), Player.Listener, PlaybackStatsListen
             }
           }
           .getOrElse { throwable ->
+            Timber.tag(TAG).e(throwable, "Stream resolution failed for $mediaId")
+            echo.music.iad1tya.utils.PlaybackLogManager.log(
+              echo.music.iad1tya.utils.PlaybackLogLevel.ERROR,
+              "Stream resolution failed",
+              "mediaId=$mediaId: ${throwable.javaClass.simpleName}: ${throwable.message}",
+            )
             when (throwable) {
               is PlaybackException -> throw throwable
               is java.net.ConnectException,

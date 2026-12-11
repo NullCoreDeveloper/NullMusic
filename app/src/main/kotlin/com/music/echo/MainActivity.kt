@@ -1342,7 +1342,9 @@ class MainActivity : ComponentActivity() {
           lanSyncManager.attachPlayerConnection(playerConnection)
         }
         LaunchedEffect(lanSyncEnabled) {
-          if (lanSyncEnabled) lanSyncManager.start() else lanSyncManager.stop()
+          withContext(Dispatchers.IO) {
+            if (lanSyncEnabled) lanSyncManager.start() else lanSyncManager.stop()
+          }
         }
 
         CompositionLocalProvider(
@@ -1538,18 +1540,20 @@ class MainActivity : ComponentActivity() {
                   currentRoute?.startsWith("settings") != true
               ) {
                 Box {
-                  BottomSheetPlayer(
-                    state = playerBottomSheetState,
-                    navController = navController,
-                    pureBlack = pureBlack,
-                    expandQueueRequested = expandQueueRequested,
-                    onQueueExpanded = { expandQueueRequested = false },
-                    showPlayerMenuRequested = showPlayerMenuRequested,
-                    onPlayerMenuShown = { showPlayerMenuRequested = false },
-                    showLyricsRequested = showLyricsRequested,
-                    onLyricsShown = { showLyricsRequested = false },
-                    isInlineWithNav = isDefaultNavCollapsed,
-                  )
+                  if (mediaMetadata != null || !playerBottomSheetState.isDismissed) {
+                    BottomSheetPlayer(
+                      state = playerBottomSheetState,
+                      navController = navController,
+                      pureBlack = pureBlack,
+                      expandQueueRequested = expandQueueRequested,
+                      onQueueExpanded = { expandQueueRequested = false },
+                      showPlayerMenuRequested = showPlayerMenuRequested,
+                      onPlayerMenuShown = { showPlayerMenuRequested = false },
+                      showLyricsRequested = showLyricsRequested,
+                      onLyricsShown = { showLyricsRequested = false },
+                      isInlineWithNav = isDefaultNavCollapsed,
+                    )
+                  }
 
                   val navSlideDistance =
                     bottomInset + FloatingToolbarBottomPadding + NavigationBarHeight
@@ -1685,7 +1689,8 @@ class MainActivity : ComponentActivity() {
                 }
               } else {
                 if (
-                  currentRoute != "update" &&
+                  (mediaMetadata != null || !playerBottomSheetState.isDismissed) &&
+                    currentRoute != "update" &&
                     currentRoute != "listen_together/chat" &&
                     currentRoute != "ambient_mode" &&
                     currentRoute != "music_flow" &&
@@ -1798,6 +1803,11 @@ class MainActivity : ComponentActivity() {
                 )
               }
               Box(Modifier.weight(1f)) {
+                val useBackdropLayer =
+                  glassEffectConfig.globalEnabled &&
+                    (glassEffectConfig.navBarEnabled ||
+                      glassEffectConfig.miniPlayerEnabled ||
+                      glassEffectConfig.playerEnabled)
                 NavHost(
                   navController = navController,
                   startDestination =
@@ -1875,7 +1885,7 @@ class MainActivity : ComponentActivity() {
                       } + fadeOut(tween(400, easing = EmphasizedEasing))
                   },
                   modifier =
-                    Modifier.layerBackdrop(appBackdrop)
+                    (if (useBackdropLayer) Modifier.layerBackdrop(appBackdrop) else Modifier)
                       .nestedScroll(topAppBarScrollBehavior.nestedScrollConnection),
                 ) {
                   navigationBuilder(

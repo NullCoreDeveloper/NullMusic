@@ -136,22 +136,40 @@ constructor(
       seed ->
       local.map { it.toCarouselSong() }.shuffled(Random(seed)) to account.shuffled(Random(seed))
     }
+  private data class CarouselFilterPrefs(
+    val dislikedSongIds: Set<String>,
+    val blockedArtists: Set<String>,
+    val hideExplicit: Boolean,
+    val hideVideoSongs: Boolean,
+  )
+
+  private val carouselFilterPrefs =
+    context.dataStore.data
+      .map { preferences ->
+        CarouselFilterPrefs(
+          dislikedSongIds =
+            preferences[DislikedSongsKey].orEmpty().map { it.substringBefore("||") }.toSet(),
+          blockedArtists = preferences[BlockedArtistsKey].orEmpty(),
+          hideExplicit = preferences[HideExplicitKey] ?: false,
+          hideVideoSongs = preferences[HideVideoSongsKey] ?: false,
+        )
+      }
+      .distinctUntilChanged()
+
   private val carouselFilters =
-    combine(context.dataStore.data, database.hiddenFromQuickPicksSongIds()) { preferences, hidden ->
-      preferences to hidden.toSet()
+    combine(carouselFilterPrefs, database.hiddenFromQuickPicksSongIds()) { prefs, hidden ->
+      prefs to hidden.toSet()
     }
   val quickPicks: StateFlow<List<Song>?> =
     combine(quickPicksSource, carouselFilters) { songs, filters ->
-        val (preferences, hidden) = filters
-        val disliked =
-          preferences[DislikedSongsKey].orEmpty().map { it.substringBefore("||") }.toSet()
+        val (prefs, hidden) = filters
         songs?.let {
           filterQuickPickSongs(
             it,
-            hidden + disliked,
-            preferences[BlockedArtistsKey].orEmpty(),
-            preferences[HideExplicitKey] ?: false,
-            preferences[HideVideoSongsKey] ?: false,
+            hidden + prefs.dislikedSongIds,
+            prefs.blockedArtists,
+            prefs.hideExplicit,
+            prefs.hideVideoSongs,
           )
         }
       }
@@ -176,18 +194,16 @@ constructor(
         carouselRecommendations,
         carouselFilters,
       ) { recent, library, recommendations, filters ->
-        val (preferences, hidden) = filters
-        val disliked =
-          preferences[DislikedSongsKey].orEmpty().map { it.substringBefore("||") }.toSet()
+        val (prefs, hidden) = filters
         selectHeroCarouselSongs(
           recentlyPlayed = recent.map { it.toCarouselSong() },
           library = library.first,
           account = library.second,
-          excludedSongIds = hidden + disliked,
-          blockedArtists = preferences[BlockedArtistsKey] ?: emptySet(),
+          excludedSongIds = hidden + prefs.dislikedSongIds,
+          blockedArtists = prefs.blockedArtists,
           recommendations = recommendations,
-          hideExplicit = preferences[HideExplicitKey] ?: false,
-          hideVideoSongs = preferences[HideVideoSongsKey] ?: false,
+          hideExplicit = prefs.hideExplicit,
+          hideVideoSongs = prefs.hideVideoSongs,
         )
       }
       .flowOn(Dispatchers.IO)
@@ -770,7 +786,7 @@ constructor(
           .onFailure { reportException(it) }
       }
       if (YouTube.cookie != null) {
-        launch(Dispatchers.IO) { loadAccountPlaylists() }
+        viewModelScope.launch(Dispatchers.IO) { loadAccountPlaylists() }
       }
     }
 

@@ -282,7 +282,7 @@
     <string name="backup_create_failed">Не удалось создать резервную копию</string>
     <string name="restore_failed">Не удалось восстановить резервную копию</string>
     <string name="discord_integration">Интеграция с Discord</string>
-    <string name="discord_information">Echomusic использует библиотеку KizzyRPC для установки статуса вашей учетной записи Discord. Это включает использование соединения Discord Gateway, что может рассматриваться как нарушение условий использования Discord. Однако неизвестны случаи блокировки учетных записей пользователей по этой причине. Используйте на свой страх и риск. Echomusic извлекает только ваш токен, а все остальное хранится локально.</string>
+    <string name="discord_information">NullMusic использует библиотеку KizzyRPC для установки статуса вашей учетной записи Discord. Это включает использование соединения Discord Gateway, что может рассматриваться как нарушение условий использования Discord. Однако неизвестны случаи блокировки учетных записей пользователей по этой причине. Используйте на свой страх и риск. NullMusic извлекает только ваш токен, а все остальное хранится локально.</string>
     <string name="dismiss">Закрыть</string>
     <string name="options">Параметры</string>
     <string name="preview">Предпросмотр</string>
@@ -354,7 +354,7 @@
     <string name="listen_together_smart_resync">Умная повторная синхронизация сети</string>
     <string name="listen_together_smart_resync_desc">Автоматически подстраиваться под ведущего после обрыва соединения</string>
     <string name="spotify_import_title">Импорт из Spotify</string>
-    <string name="spotify_import_desc">Подключите Spotify, выберите плейлисты и зеркально отразите их в локальных плейлистах Echo Music.</string>
+    <string name="spotify_import_desc">Подключите Spotify, выберите плейлисты и зеркально отразите их в локальных плейлистах NullMusic.</string>
     <string name="spotify_connect">Подключить Spotify</string>
     <string name="spotify_refresh">Обновить библиотеку Spotify</string>
     <string name="spotify_select_sources">Выбрать плейлисты Spotify</string>
@@ -414,7 +414,7 @@
     <string name="recognition_notification_processing">Определяю…</string>
     <string name="recognition_notification_no_match">Нет совпадений</string>
     <string name="recognition_notification_failed">Ошибка распознавания</string>
-    <string name="listen_on_echo_music">Слушать в Echo Music</string>
+    <string name="listen_on_echo_music">Слушать в NullMusic</string>
     <string name="qs_tile_music_recognizer">Распознать музыку</string>
     <string name="echo_brain_beta">Echo Brain (Бета)</string>
     <string name="echo_brain_enable">Включить Echo Brain</string>

@@ -272,7 +272,7 @@ fun DiscordSettings(
   val (button2Label) =
     rememberPreference(
       key = DiscordActivityButton2LabelKey,
-      defaultValue = "Go to Echo Music",
+      defaultValue = "Go to NullMusic",
     )
   val (button2Enabled) =
     rememberPreference(

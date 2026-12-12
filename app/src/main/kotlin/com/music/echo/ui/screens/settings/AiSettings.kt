@@ -942,7 +942,7 @@ fun AiSettings(
             Material3SettingsItem(
               icon = painterResource(R.drawable.cached),
               title = { Text("Обновить AI-рекомендации сейчас") },
-              description = { Text("Сгенерировать плейлист «From your taste by Echo Music»") },
+              description = { Text("Сгенерировать плейлист «From your taste by NullMusic»") },
               onClick = { showRefreshDialog = true },
             ),
           )

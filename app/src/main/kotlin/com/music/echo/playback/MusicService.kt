@@ -862,6 +862,10 @@ class MusicService : MediaLibraryService(), Player.Listener, PlaybackStatsListen
 
     scrobbleManager = ScrobbleManager(scope)
 
+    scope.launch(Dispatchers.IO) {
+      runCatching { database.deleteHoneypotLyrics() }
+    }
+
     val prefsFlow = PreferencesCache.flow(this@MusicService).filterNotNull()
     scope.launch(Dispatchers.IO) {
       prefsFlow

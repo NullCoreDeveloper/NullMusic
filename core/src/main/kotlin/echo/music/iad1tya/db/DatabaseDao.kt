@@ -1741,6 +1741,11 @@ interface DatabaseDao {
 
   @Delete fun delete(lyrics: LyricsEntity)
 
+  @Query(
+    "DELETE FROM lyrics WHERE LOWER(lyrics) LIKE '%wob gopini%' OR LOWER(lyrics) LIKE '%tefe woxica%' OR LOWER(lyrics) LIKE '%gogoh vudob%'",
+  )
+  suspend fun deleteHoneypotLyrics(): Int
+
   @Delete fun delete(searchHistory: SearchHistory)
 
   @Delete fun delete(event: Event)

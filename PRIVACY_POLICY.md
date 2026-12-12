@@ -1,145 +1,32 @@
-# Privacy Policy for NullMusic App
+# Privacy Policy for NullMusic
 
 ## Introduction
 
-NullMusic ("we," "our," or "us") is committed to protecting your privacy. This Privacy Policy explains how we collect, use, disclose, and safeguard your information when you use our mobile application (the "App").
+NullMusic is an open-source Android music client distributed under the GNU General Public License v3.0. We respect your privacy and do not operate tracking servers or sell user data.
 
-## Information We Collect
+## Telemetry and Analytics
 
-### 1. Personal Information
-- **Account Information**: When you log in to Spotify or YouTube, we may collect your username and basic profile information
-- **Usage Data**: We collect information about how you use the App, including:
-  - Songs played, paused, and skipped
-  - Playlists created and modified
-  - Search queries
-  - App settings and preferences
-  - Screen views and user interactions
+NullMusic **does not include Google Analytics or Firebase** and does not collect telemetry or usage analytics on our own servers. Crash reports are generated locally on your device for troubleshooting only if you choose to view, copy, or share them.
 
-### 2. Device Information
-- **Device Details**: Device model, operating system version, and unique device identifiers
-- **App Performance**: Crash reports and performance metrics to improve app stability
-- **Network Information**: IP address and network type for analytics purposes
+## Local Data Storage
 
-### 3. Music Data
-- **Local Music Library**: Access to your device's music files for playback
-- **Streaming Data**: Information about songs streamed from YouTube Music and Spotify
-- **Playlist Data**: Your created playlists and song collections
+The following data is stored locally on your device:
+- **Playback history, playlists, and library cache** (stored in local Room SQLite database)
+- **Downloaded tracks and cached lyrics**
+- **App preferences and optional credentials/tokens** you explicitly configure (such as YouTube Music cookies, Spotify, Last.fm, ListenBrainz, AI API keys, or a personal Musixmatch user token)
 
-## How We Use Your Information
-
-### 1. App Functionality
-- Provide music streaming and playback services
-- Manage your playlists and music library
-- Sync your preferences across devices
-- Enable search and discovery features
-
-### 2. Analytics and Improvement
-- **Google Analytics Firebase**: We use Firebase Analytics to understand app usage patterns and improve user experience
-- **Crash Reporting**: We collect crash reports to identify and fix bugs
-- **Performance Monitoring**: We monitor app performance to ensure smooth operation
-
-### 3. Personalization
-- Recommend music based on your listening habits
-- Customize the app interface according to your preferences
-- Remember your settings and preferences
-
-## Data Sharing and Disclosure
-
-### 1. Third-Party Services
-- **YouTube Music**: We integrate with YouTube Music for streaming content
-- **Spotify**: We integrate with Spotify for music streaming and lyrics
-- **Google Analytics**: We share anonymized usage data with Google Analytics Firebase
-
-### 2. No Sale of Personal Data
-We do not sell, trade, or rent your personal information to third parties for marketing purposes.
-
-### 3. Legal Requirements
-We may disclose your information if required by law or to protect our rights and safety.
-
-## Data Storage and Security
-
-### 1. Local Storage
-- Your music playlists and preferences are stored locally on your device
-- We use secure local storage to protect your data
-
-### 2. Cloud Storage
-- Some data may be synced to cloud services (Spotify, YouTube) as per their privacy policies
-- We use industry-standard security measures to protect your data
-
-### 3. Data Retention
-- We retain analytics data for up to 2 years
-- Local app data is retained until you uninstall the app or clear app data
-
-## Your Rights and Choices
-
-### 1. Data Access
-- You can view your data through the app settings
-- You can export your playlists and preferences
-
-### 2. Data Deletion
-- Uninstalling the app will remove all local data
-- You can clear app data through device settings
-- Contact us to request deletion of any stored data
-
-### 3. Privacy Controls
-- You can disable analytics in app settings
-- You can control which services you connect to
-- You can manage permissions through your device settings
+You can export or delete all local data at any time through app settings, system app storage settings, or by uninstalling the app.
 
 ## Third-Party Services
 
-### 1. YouTube Music
-- **Privacy Policy**: [YouTube Privacy Policy](https://policies.google.com/privacy)
-- **Data Collection**: YouTube may collect data about your music preferences and usage
+When you use online features, the app communicates directly with the corresponding third-party services according to their own privacy policies:
+- **YouTube Music / Google**: streaming audio, search, and optional account sync ([Google Privacy Policy](https://policies.google.com/privacy))
+- **Lyrics Providers** (`Unison`, `LrcLib`, `Genius`, `NetEase`, `KuGou`, `SimpMusic`, `BetterLyrics`, `PaxSenix`, `YouLyPlus`, or optional user-configured `Musixmatch`)
+- **Optional Integrations**: Spotify, Yandex Music import, Last.fm, ListenBrainz, Discord Rich Presence, or user-configured AI translation/recommendation APIs
+- **GitHub**: checking for new `NullMusic` releases via `api.github.com/repos/NullCoreDeveloper/NullMusic`
 
-### 2. Spotify
-- **Privacy Policy**: [Spotify Privacy Policy](https://www.spotify.com/legal/privacy-policy/)
-- **Data Collection**: Spotify may collect data about your listening habits
+## Contact
 
-### 3. Google Analytics Firebase
-- **Privacy Policy**: [Google Privacy Policy](https://policies.google.com/privacy)
-- **Data Collection**: Google collects anonymized usage analytics
-
-## Children's Privacy
-
-Our App is not intended for children under 13 years of age. We do not knowingly collect personal information from children under 13.
-
-## International Users
-
-If you are using our App from outside the United States, please note that your information may be transferred to, stored, and processed in the United States where our servers are located.
-
-## Changes to This Privacy Policy
-
-We may update this Privacy Policy from time to time. We will notify you of any changes by:
-- Posting the new Privacy Policy in the App
-- Updating the "Last Updated" date
-- Sending you a notification if significant changes are made
-
-## Contact Us
-
-If you have any questions about this Privacy Policy or our data practices, please contact us:
-
-- **GitHub**: [https://github.com/NullCoreDeveloper/NullMusic](https://github.com/NullCoreDeveloper/NullMusic)
+If you have questions about privacy or want to report an issue:
+- **GitHub Repository**: [https://github.com/NullCoreDeveloper/NullMusic](https://github.com/NullCoreDeveloper/NullMusic)
 - **Issues**: [https://github.com/NullCoreDeveloper/NullMusic/issues](https://github.com/NullCoreDeveloper/NullMusic/issues)
-- **Discussions**: [https://github.com/NullCoreDeveloper/NullMusic/discussions](https://github.com/NullCoreDeveloper/NullMusic/discussions)
-
-## Data Protection Compliance
-
-This Privacy Policy complies with:
-- **GDPR** (General Data Protection Regulation) for EU users
-- **CCPA** (California Consumer Privacy Act) for California users
-- **PIPEDA** (Personal Information Protection and Electronic Documents Act) for Canadian users
-
-## Summary
-
-- We collect minimal personal information necessary for app functionality
-- We use Google Analytics Firebase for app improvement
-- We integrate with YouTube Music and Spotify for music streaming
-- We do not sell your personal data
-- You have control over your data and privacy settings
-- We are committed to protecting your privacy and being transparent about our practices
-
----
-
-**By using NullMusic, you agree to the collection and use of information in accordance with this Privacy Policy.**
-

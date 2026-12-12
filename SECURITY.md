@@ -2,65 +2,40 @@
 
 ## Supported Versions
 
-We release patches for security vulnerabilities in the following versions:
+Security fixes and updates are provided for the latest release branch of NullMusic:
 
 | Version | Supported |
 | ------- | --------- |
-| 1.3.x   | Yes       |
-| 1.4.x   | Yes       |
-| < 1.3   | No        |
+| 1.5.x   | Yes       |
+| < 1.5   | No        |
 
 ## Reporting a Vulnerability
 
-If you discover a security vulnerability in Echo Music, please report it responsibly:
+If you discover a security vulnerability in NullMusic:
 
-1. **Do NOT** create a public GitHub issue
-2. Email us at: [security@echomusic.fun](mailto:security@echomusic.fun)
-3. Include the following information:
-   - Description of the vulnerability
-   - Steps to reproduce
-   - Potential impact
-   - Any suggested fixes
+1. **Do NOT** publish exploit details in a public GitHub issue.
+2. Open a **Private Security Advisory** on GitHub (`Security -> Advisories -> Report a vulnerability`) in `NullCoreDeveloper/NullMusic`.
+3. Include steps to reproduce, potential impact, and any suggested fixes if available.
 
 ## Security Best Practices
 
 ### For Developers
 
-- **Never commit sensitive files**: API keys, tokens, and credentials should never be committed to version control
-- **Use environment variables**: Store sensitive configuration in environment variables or secure properties files
-- **Regular updates**: Keep dependencies updated to patch security vulnerabilities
-- **Code review**: All code changes should be reviewed before merging
+- **Never commit sensitive files**: signing keystores, passwords, API keys, and tokens must never be committed to Git.
+- **Use environment variables / CI secrets**: pass release signing credentials and optional API keys via environment variables or GitHub Actions Secrets.
 
 ### For Users
 
-- **Download from official sources**: Only download APKs from official releases or trusted sources
-- **Keep the app updated**: Install updates promptly to receive security patches
-- **Review permissions**: Be aware of the permissions the app requests
+- **Download from official releases**: install APKs only from `https://github.com/NullCoreDeveloper/NullMusic/releases` or the built-in app updater.
+- **Protect personal tokens**: keep optional API keys (AI providers, `musixmatchUserToken`, Discord/Spotify/YouTube cookies) private.
 
-## Sensitive Information
+## Sensitive Files (Must Stay Out of Git)
 
-The following files contain sensitive information and should never be committed:
-
-- `google-services.json` - Firebase configuration with API keys
-- `local.properties` - Local development configuration
-- `*.keystore` / `*.jks` - App signing keys
-- `secrets.properties` - API keys and secrets
-- `**/assets/po_token.html` - YouTube authentication tokens
+- `local.properties` — local Android SDK path
+- `*.keystore` / `*.jks` — app signing keys
+- `gradle.properties` overrides containing local secrets
+- `secrets.properties` — API keys and secrets
 
 ## Data Privacy
 
-Echo Music is committed to user privacy:
-
-- **No personal data collection**: We do not collect personal information
-- **Local storage**: User data is stored locally on the device
-- **Analytics**: We collect minimal usage data and crash reports through Firebase Analytics to improve app stability and enhance the overall user experience
-- **Open source**: All code is available for review
-
-## Contact
-
-For security-related questions or to report vulnerabilities:
-
-- Email: [security@echomusic.fun](mailto:security@echomusic.fun)
-- GitHub: Create a private security advisory
-
-Thank you for helping keep Echo Music secure!
+NullMusic has no Firebase/telemetry backend: user library data, history, and optional tokens are stored locally on the device.

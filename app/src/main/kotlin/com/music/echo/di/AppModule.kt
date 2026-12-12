@@ -102,26 +102,7 @@ object AppModule {
     @ApplicationContext context: Context,
   ): InternalDatabase =
     Room.databaseBuilder(context, InternalDatabase::class.java, InternalDatabase.DB_NAME)
-      .addMigrations(
-        echo.music.iad1tya.db.MIGRATION_1_2,
-        echo.music.iad1tya.db.MIGRATION_21_24,
-        echo.music.iad1tya.db.MIGRATION_22_24,
-        echo.music.iad1tya.db.MIGRATION_24_25,
-        echo.music.iad1tya.db.MIGRATION_27_28,
-        echo.music.iad1tya.db.MIGRATION_28_29,
-        echo.music.iad1tya.db.MIGRATION_29_30,
-        echo.music.iad1tya.db.MIGRATION_31_32,
-        echo.music.iad1tya.db.MIGRATION_36_37,
-        echo.music.iad1tya.db.MIGRATION_37_38,
-        echo.music.iad1tya.db.MIGRATION_38_39,
-        echo.music.iad1tya.db.MIGRATION_39_40,
-        echo.music.iad1tya.db.MIGRATION_40_41,
-        echo.music.iad1tya.db.MIGRATION_41_42,
-        echo.music.iad1tya.db.MIGRATION_42_43,
-        echo.music.iad1tya.db.MIGRATION_43_44,
-        echo.music.iad1tya.db.MIGRATION_44_45,
-        echo.music.iad1tya.db.MIGRATION_45_46,
-      )
+      .addMigrations(*InternalDatabase.ALL_MIGRATIONS)
       .setJournalMode(androidx.room.RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
       .setTransactionExecutor(java.util.concurrent.Executors.newFixedThreadPool(4))
       .setQueryExecutor(java.util.concurrent.Executors.newFixedThreadPool(4))

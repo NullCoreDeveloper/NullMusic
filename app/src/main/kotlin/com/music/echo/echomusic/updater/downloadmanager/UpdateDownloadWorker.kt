@@ -173,7 +173,7 @@ class UpdateDownloadWorker(private val context: Context, workerParams: WorkerPar
 
         DownloadNotificationManager.showDownloadComplete(version, finalFile.absolutePath)
 
-        Result.success(workDataOf("file_path" to finalFile.absolutePath))
+        Result.success(workDataOf("file_path" to finalFile.absolutePath, "version" to version))
       } catch (e: IOException) {
         DownloadNotificationManager.showDownloadFailed(
           version,

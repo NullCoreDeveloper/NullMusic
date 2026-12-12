@@ -797,28 +797,6 @@ class MainActivity : ComponentActivity() {
     ) {
       val hapticHelper = rememberHapticHelper()
 
-      if (showUpdateDialog) {
-        echo.music.iad1tya.echomusic.component.UpdateAvailableDialog(
-          version = availableUpdateVersion,
-          changelog = availableUpdateChangelog,
-          description = availableUpdateDescription,
-          onDismiss = { showUpdateDialog = false },
-        )
-      } else {
-        whatsNewInfo?.let { info ->
-          echo.music.iad1tya.echomusic.updater.WhatsNewDialog(
-            version = BuildConfig.VERSION_NAME,
-            info = info,
-            onDismiss = {
-              echo.music.iad1tya.echomusic.updater.saveLastSeenChangelogVersion(
-                context,
-                BuildConfig.VERSION_NAME,
-              )
-              whatsNewInfo = null
-            },
-          )
-        }
-      }
       BoxWithConstraints(
         modifier =
           Modifier.fillMaxSize()
@@ -846,6 +824,29 @@ class MainActivity : ComponentActivity() {
         val bottomInsetDp = WindowInsets.systemBars.asPaddingValues().calculateBottomPadding()
 
         val navController = rememberNavController()
+        if (showUpdateDialog) {
+          echo.music.iad1tya.echomusic.component.UpdateAvailableDialog(
+            version = availableUpdateVersion,
+            changelog = availableUpdateChangelog,
+            description = availableUpdateDescription,
+            onDismiss = { showUpdateDialog = false },
+            onUpdate = { navController.navigate("update") { launchSingleTop = true } },
+          )
+        } else {
+          whatsNewInfo?.let { info ->
+            echo.music.iad1tya.echomusic.updater.WhatsNewDialog(
+              version = BuildConfig.VERSION_NAME,
+              info = info,
+              onDismiss = {
+                echo.music.iad1tya.echomusic.updater.saveLastSeenChangelogVersion(
+                  context,
+                  BuildConfig.VERSION_NAME,
+                )
+                whatsNewInfo = null
+              },
+            )
+          }
+        }
         LaunchedEffect(Unit) {
           withContext(Dispatchers.IO) {
             PreferencesCache.flow(context)
@@ -1223,7 +1224,7 @@ class MainActivity : ComponentActivity() {
 
         val currentTitle =
           when (navBackStackEntry?.destination?.route) {
-            Screens.Home.route -> "Echo Music"
+            Screens.Home.route -> "NullMusic"
             Screens.Search.route -> stringResource(R.string.search)
             Screens.Library.route -> stringResource(R.string.filter_library)
             Screens.ListenTogether.route -> stringResource(R.string.together)

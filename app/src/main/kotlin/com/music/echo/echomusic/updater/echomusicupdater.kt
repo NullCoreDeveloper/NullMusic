@@ -39,12 +39,14 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Observer
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -96,7 +98,6 @@ import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.regex.Pattern
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -130,51 +131,57 @@ fun UpdateScreen(navController: NavHostController) {
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
   var status by remember {
-    mutableStateOf<EchoUpdateStatus>(EchoUpdateStatus.NoUpdate(BuildConfig.VERSION_NAME))
+    mutableStateOf<EchoUpdateStatus>(EchoUpdateStatus.Checking)
   }
   var isDownloading by remember { mutableStateOf(false) }
   var downloadProgress by remember { mutableStateOf(0f) }
   var isDownloadComplete by remember { mutableStateOf(false) }
   var downloadedFile by remember { mutableStateOf<File?>(null) }
+  var downloadedVersion by remember { mutableStateOf<String?>(null) }
   val snackbarHostState = remember { SnackbarHostState() }
 
   val currentVersion = BuildConfig.VERSION_NAME
-  val autoUpdateCheckEnabled = getAutoUpdateCheckSetting(context)
 
   LaunchedEffect(Unit) { DownloadNotificationManager.initialize(context) }
 
-  LaunchedEffect(Unit) {
-    WorkManager.getInstance(context)
-      .getWorkInfosForUniqueWorkLiveData("update_download")
-      .observeForever { workInfos ->
-        val workInfo = workInfos?.firstOrNull() ?: return@observeForever
+  DisposableEffect(context) {
+    val liveData =
+      WorkManager.getInstance(context).getWorkInfosForUniqueWorkLiveData("update_download")
+    val observer =
+      Observer<List<WorkInfo>> { workInfos ->
+        val workInfo = workInfos?.firstOrNull() ?: return@Observer
 
         when (workInfo.state) {
           WorkInfo.State.RUNNING -> {
             isDownloading = true
+            isDownloadComplete = false
             downloadProgress = workInfo.progress.getFloat("progress", 0f)
           }
           WorkInfo.State.SUCCEEDED -> {
             isDownloading = false
-            isDownloadComplete = true
             val filePath = workInfo.outputData.getString("file_path")
-            if (filePath != null) {
-              downloadedFile = File(filePath)
-            }
+            val file = filePath?.let(::File)
+            downloadedFile = file
+            downloadedVersion = workInfo.outputData.getString("version")
+            isDownloadComplete = file?.exists() == true
           }
           WorkInfo.State.FAILED -> {
             isDownloading = false
+            isDownloadComplete = false
             scope.launch {
               snackbarHostState.showSnackbar(context.getString(R.string.download_failed))
             }
           }
           WorkInfo.State.CANCELLED -> {
             isDownloading = false
+            isDownloadComplete = false
             downloadProgress = 0f
           }
           else -> {}
         }
       }
+    liveData.observeForever(observer)
+    onDispose { liveData.removeObserver(observer) }
   }
 
   LaunchedEffect(isDownloadComplete, downloadedFile) {
@@ -182,6 +189,7 @@ fun UpdateScreen(navController: NavHostController) {
       if (!downloadedFile!!.exists()) {
         isDownloadComplete = false
         downloadedFile = null
+        downloadedVersion = null
         downloadProgress = 0f
       }
     }
@@ -190,7 +198,6 @@ fun UpdateScreen(navController: NavHostController) {
   fun triggerUpdateCheck() {
     status = EchoUpdateStatus.Checking
     scope.launch {
-      delay(1000L)
       checkForUpdate(
         context = context,
         onSuccess = { tag, isAvailable, changelog, size, date, description, imageUrl, apkUrl ->
@@ -221,11 +228,7 @@ fun UpdateScreen(navController: NavHostController) {
     }
   }
 
-  LaunchedEffect(Unit) {
-    if (autoUpdateCheckEnabled) {
-      triggerUpdateCheck()
-    }
-  }
+  LaunchedEffect(Unit) { triggerUpdateCheck() }
 
   val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
@@ -293,6 +296,10 @@ fun UpdateScreen(navController: NavHostController) {
               )
             }
             is EchoUpdateStatus.Available -> {
+              val isReadyForCurrentVersion =
+                isDownloadComplete &&
+                  downloadedFile?.exists() == true &&
+                  (downloadedVersion == null || downloadedVersion == currentStatus.version)
               Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -307,14 +314,15 @@ fun UpdateScreen(navController: NavHostController) {
                 AnimatedActionButton(
                   text =
                     if (isDownloading) "${(downloadProgress * 100).toInt()}%"
-                    else if (isDownloadComplete) stringResource(R.string.install)
+                    else if (isReadyForCurrentVersion) stringResource(R.string.install)
                     else stringResource(R.string.update_available),
                   onClick = {
-                    if (isDownloadComplete) {
+                    if (isReadyForCurrentVersion) {
                       val file = downloadedFile
                       if (file == null || !file.exists()) {
                         isDownloadComplete = false
                         downloadedFile = null
+                        downloadedVersion = null
                         downloadProgress = 0f
                         return@AnimatedActionButton
                       }
@@ -332,7 +340,7 @@ fun UpdateScreen(navController: NavHostController) {
                           FileProvider.getUriForFile(
                             context,
                             "${context.packageName}.FileProvider",
-                            file,
+                            f,
                           )
                         val installIntent =
                           Intent(Intent.ACTION_VIEW).apply {
@@ -343,6 +351,10 @@ fun UpdateScreen(navController: NavHostController) {
                         ContextCompat.startActivity(context, installIntent, null)
                       }
                     } else {
+                      isDownloadComplete = false
+                      downloadedFile = null
+                      downloadedVersion = null
+                      downloadProgress = 0f
                       val urlToDownload =
                         currentStatus.apkUrl
                           ?: "https://github.com/NullCoreDeveloper/NullMusic/releases/download/${currentStatus.version}/NullMusic-${currentStatus.version.removePrefix("v")}-Universal.apk"
@@ -377,7 +389,7 @@ fun UpdateScreen(navController: NavHostController) {
                     }
                   },
                   modifier = Modifier.weight(1f),
-                  enabled = !isDownloading || isDownloadComplete,
+                  enabled = !isDownloading || isReadyForCurrentVersion,
                 )
               }
             }
@@ -676,8 +688,10 @@ suspend fun checkForUpdate(
 ) {
   withContext(Dispatchers.IO) {
     try {
-      val url = URL("https://api.github.com/repos/NullCoreDeveloper/NullMusic/releases/latest")
-      val json = url.openStream().bufferedReader().use { it.readText() }
+      val json =
+        openTimedStream("https://api.github.com/repos/NullCoreDeveloper/NullMusic/releases/latest")
+          .bufferedReader()
+          .use { it.readText() }
       val targetRelease = JSONObject(json)
 
       val currentVersion = BuildConfig.VERSION_NAME
@@ -692,11 +706,12 @@ suspend fun checkForUpdate(
         var description: String? = null
         var imageUrl: String? = null
         try {
-          val changelogUrl =
-            URL(
-              "https://github.com/NullCoreDeveloper/NullMusic/releases/download/$tagWithPrefix/changelog.json",
-            )
-          val changelogJson = changelogUrl.openStream().bufferedReader().use { it.readText() }
+          val changelogJson =
+            openTimedStream(
+                "https://github.com/NullCoreDeveloper/NullMusic/releases/download/$tagWithPrefix/changelog.json",
+              )
+              .bufferedReader()
+              .use { it.readText() }
           val changelogData = JSONObject(changelogJson)
 
           description = changelogData.optString("description").takeIf { it.isNotEmpty() }
@@ -801,6 +816,8 @@ private fun openTimedStream(url: String): java.io.InputStream =
     .apply {
       connectTimeout = 15_000
       readTimeout = 15_000
+      setRequestProperty("Accept", "application/vnd.github+json")
+      setRequestProperty("User-Agent", "NullMusic-Updater")
     }
     .getInputStream()
 

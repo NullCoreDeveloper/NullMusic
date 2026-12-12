@@ -134,7 +134,7 @@ fun UpdateSettings(
               }
             },
             onClick = {
-              context.safeOpenUri("https://github.com/NullCoreDeveloper/NullMusic/releases/latest")
+              navController.navigate("update") { launchSingleTop = true }
             },
           ),
         ),

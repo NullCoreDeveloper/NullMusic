@@ -35,6 +35,7 @@ fun UpdateAvailableDialog(
   changelog: List<ChangelogSection>,
   description: String?,
   onDismiss: () -> Unit,
+  onUpdate: (() -> Unit)? = null,
 ) {
   val context = LocalContext.current
   val cardShape =
@@ -190,17 +191,21 @@ fun UpdateAvailableDialog(
             onClick = onDismiss,
             shape = actionShape,
           ) {
-            Text(text = "Next time")
+            Text(text = stringResource(R.string.later))
           }
           Spacer(modifier = Modifier.width(8.dp))
           Button(
             onClick = {
               onDismiss()
-              context.safeOpenUri("https://github.com/NullCoreDeveloper/NullMusic/releases/latest")
+              if (onUpdate != null) {
+                onUpdate()
+              } else {
+                context.safeOpenUri("https://github.com/NullCoreDeveloper/NullMusic/releases/latest")
+              }
             },
             shape = actionShape,
           ) {
-            Text(text = "Update")
+            Text(text = stringResource(R.string.update_available))
           }
         }
       }

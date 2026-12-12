@@ -61,7 +61,12 @@ jobs:
           KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
           LASTFM_API_KEY: ${{ secrets.LASTFM_API_KEY }}
           LASTFM_SECRET: ${{ secrets.LASTFM_SECRET }}
-        run: ./gradlew assembleUniversalGmsRelease
+        run: >-
+          ./gradlew assembleUniversalGmsRelease
+          --max-workers=1
+          -Dorg.gradle.jvmargs="-Xmx4096m -XX:MaxMetaspaceSize=1024m"
+          -Dkotlin.daemon.jvmargs="-Xmx1536m"
+          --console=plain
 
       - name: Rename and Organize APKs
         run: |

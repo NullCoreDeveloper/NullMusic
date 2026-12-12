@@ -53,6 +53,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -85,6 +86,8 @@ import echo.music.iad1tya.constants.HideYoutubeShortsKey
 import echo.music.iad1tya.constants.IpVersionKey
 import echo.music.iad1tya.constants.LanguageCodeToName
 import echo.music.iad1tya.constants.LyricsProviderOrderKey
+import echo.music.iad1tya.constants.MusixmatchUserTokenKey
+import echo.music.iad1tya.lyrics.MusixmatchLyricsProvider
 import echo.music.iad1tya.constants.LyricsRomanizeAsMainKey
 import echo.music.iad1tya.constants.LyricsRomanizeBelarusianKey
 import echo.music.iad1tya.constants.LyricsRomanizeBulgarianKey
@@ -244,7 +247,12 @@ fun ContentSettings(
     rememberPreference(key = EnableYouLyPlusKey, defaultValue = true)
   val (enablePaxsenix, onEnablePaxsenixChange) =
     rememberPreference(key = EnablePaxsenixKey, defaultValue = true)
-  val (enableMusixmatch) = rememberPreference(key = EnableMusixmatchKey, defaultValue = true)
+  val (enableMusixmatch, onEnableMusixmatchChange) =
+    rememberPreference(key = EnableMusixmatchKey, defaultValue = true)
+  val (musixmatchUserToken, onMusixmatchUserTokenChange) =
+    rememberPreference(key = MusixmatchUserTokenKey, defaultValue = "")
+  val isMusixmatchTokenValid =
+    remember(musixmatchUserToken) { MusixmatchLyricsProvider.isValidToken(musixmatchUserToken) }
   val (enableNetEase) = rememberPreference(key = EnableNetEaseKey, defaultValue = true)
   val (enableGenius) = rememberPreference(key = EnableGeniusKey, defaultValue = true)
   val (fetchFasterLyrics, onFetchFasterLyricsChange) =
@@ -456,7 +464,7 @@ fun ContentSettings(
         "SimpMusic".takeIf { enableSimpMusic },
         "YouLyPlus".takeIf { enableYouLyPlus },
         "Paxsenix".takeIf { enablePaxsenix },
-        "Musixmatch".takeIf { enableMusixmatch },
+        "Musixmatch".takeIf { enableMusixmatch && isMusixmatchTokenValid },
         "NetEase".takeIf { enableNetEase },
         "Genius".takeIf { enableGenius },
       )
@@ -576,6 +584,77 @@ fun ContentSettings(
         }
       }
     }
+  }
+
+  var showMusixmatchTokenDialog by rememberSaveable { mutableStateOf(false) }
+
+  if (showMusixmatchTokenDialog) {
+    val uriHandler = LocalUriHandler.current
+    var tempToken by rememberSaveable(musixmatchUserToken) { mutableStateOf(musixmatchUserToken) }
+    val normalizedPreview = MusixmatchLyricsProvider.normalizeUserToken(tempToken)
+    val isInputValidOrBlank =
+      normalizedPreview.isEmpty() || MusixmatchLyricsProvider.isValidToken(normalizedPreview)
+
+    AlertDialog(
+      onDismissRequest = { showMusixmatchTokenDialog = false },
+      title = { Text(stringResource(R.string.musixmatch_user_token)) },
+      text = {
+        Column(
+          modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+          verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+          Text(
+            text = stringResource(R.string.musixmatch_token_instructions),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+          TextButton(
+            onClick = { uriHandler.openUri("https://www.musixmatch.com") },
+          ) {
+            Text(stringResource(R.string.musixmatch_open_website))
+          }
+          OutlinedTextField(
+            value = tempToken,
+            onValueChange = { tempToken = it },
+            label = { Text(stringResource(R.string.musixmatch_token_hint)) },
+            singleLine = true,
+            isError = !isInputValidOrBlank,
+            modifier = Modifier.fillMaxWidth(),
+          )
+        }
+      },
+      confirmButton = {
+        TextButton(
+          enabled = isInputValidOrBlank,
+          onClick = {
+            onMusixmatchUserTokenChange(normalizedPreview)
+            if (normalizedPreview.isNotEmpty()) {
+              onEnableMusixmatchChange(true)
+            }
+            showMusixmatchTokenDialog = false
+          },
+        ) {
+          Text(stringResource(R.string.save))
+        }
+      },
+      dismissButton = {
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+          if (musixmatchUserToken.isNotBlank()) {
+            TextButton(
+              onClick = {
+                onMusixmatchUserTokenChange("")
+                showMusixmatchTokenDialog = false
+              },
+            ) {
+              Text(stringResource(R.string.musixmatch_clear_token))
+            }
+          }
+          TextButton(onClick = { showMusixmatchTokenDialog = false }) {
+            Text(stringResource(R.string.cancel))
+          }
+        }
+      },
+    )
   }
 
   var showQuickPicksDialog by rememberSaveable { mutableStateOf(false) }
@@ -1129,6 +1208,20 @@ fun ContentSettings(
             title = { Text(stringResource(R.string.lyrics_provider_priority)) },
             description = { Text(stringResource(R.string.lyrics_provider_priority_desc)) },
             onClick = { showProviderPriorityDialog = true },
+          ),
+          Material3SettingsItem(
+            isHighlighted = (highlightKey == stringResource(R.string.musixmatch_user_token)),
+            icon = painterResource(R.drawable.key),
+            title = { Text(stringResource(R.string.musixmatch_user_token)) },
+            description = {
+              Text(
+                stringResource(
+                  if (isMusixmatchTokenValid) R.string.musixmatch_token_configured
+                  else R.string.musixmatch_token_not_set,
+                ),
+              )
+            },
+            onClick = { showMusixmatchTokenDialog = true },
           ),
         ),
     )

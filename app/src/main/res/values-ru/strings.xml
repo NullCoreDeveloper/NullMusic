@@ -1035,4 +1035,11 @@
     <string name="ui_set_as_ringtone">Поставить на звонок</string>
     <string name="ui_refreshing_recommendations">Обновление рекомендаций</string>
     <string name="ui_analyzing_taste">Анализ вашего вкуса...</string>
+    <string name="musixmatch_user_token">Токен Musixmatch</string>
+    <string name="musixmatch_token_configured">Токен задан (Musixmatch активен)</string>
+    <string name="musixmatch_token_not_set">Не задан (Musixmatch отключён — нажмите для настройки)</string>
+    <string name="musixmatch_token_hint">Вставьте значение musixmatchUserToken</string>
+    <string name="musixmatch_token_instructions">Musixmatch отключил анонимный доступ, поэтому для работы источника нужен личный токен из браузера:\n\n1. Откройте musixmatch.com и войдите в аккаунт.\n2. На ПК откройте DevTools (F12) → Application (или Хранилище) → Cookies → www.musixmatch.com.\n3. Скопируйте значение cookie musixmatchUserToken (можно вместе с именем) и вставьте ниже.\n\nЛимиты: для обычного прослушивания хватает полностью. При массовом скачивании или частых запросах подряд Musixmatch может временно ограничить запросы (429) или попросить капчу на аккаунт.</string>
+    <string name="musixmatch_open_website">Открыть musixmatch.com</string>
+    <string name="musixmatch_clear_token">Очистить</string>
 </resources>

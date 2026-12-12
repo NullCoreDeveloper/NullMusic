@@ -880,6 +880,12 @@ fun getAllSearchableSettings(): List<SearchableSetting> {
       "settings/content",
     ),
     SearchableSetting(
+      stringResource(R.string.musixmatch_user_token),
+      stringResource(R.string.musixmatch_token_not_set),
+      "Content",
+      "settings/content",
+    ),
+    SearchableSetting(
       stringResource(R.string.lyrics_romanization),
       stringResource(R.string.lyrics_romanization_desc),
       "Content",

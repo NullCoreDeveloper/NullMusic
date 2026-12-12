@@ -1001,4 +1001,11 @@
     <string name="ui_set_as_ringtone">Set as Ringtone</string>
     <string name="ui_refreshing_recommendations">Refreshing Recommendations</string>
     <string name="ui_analyzing_taste">Analyzing taste...</string>
+    <string name="musixmatch_user_token">Musixmatch User Token</string>
+    <string name="musixmatch_token_configured">Token set (Musixmatch active)</string>
+    <string name="musixmatch_token_not_set">Not set (Musixmatch disabled — tap to configure)</string>
+    <string name="musixmatch_token_hint">Paste musixmatchUserToken value</string>
+    <string name="musixmatch_token_instructions">Musixmatch disabled anonymous access, so a personal browser session token is required:\n\n1. Open musixmatch.com and sign in to your account.\n2. Open browser DevTools (F12) → Application (or Storage) → Cookies → www.musixmatch.com.\n3. Copy the value of the musixmatchUserToken cookie and paste it below.\n\nLimits: suitable for normal listening. Rapid consecutive requests or bulk downloading lyrics may trigger a temporary rate limit or captcha on your account.</string>
+    <string name="musixmatch_open_website">Open musixmatch.com</string>
+    <string name="musixmatch_clear_token">Clear</string>
 </resources>

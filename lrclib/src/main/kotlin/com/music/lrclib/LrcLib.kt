@@ -5,20 +5,37 @@ import com.music.lrclib.models.bestMatchingFor
 import com.music.lrclib.models.bestMatchingForRelaxed
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
-import io.ktor.client.engine.cio.CIO
+import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.plugins.defaultRequest
 import io.ktor.client.request.get
 import io.ktor.client.request.parameter
 import io.ktor.serialization.kotlinx.json.json
+import java.net.Inet4Address
+import java.net.InetAddress
+import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.Json
+import okhttp3.Dns
 
 object LrcLib {
+  private val ipv4FirstDns = Dns { hostname ->
+    InetAddress.getAllByName(hostname).sortedBy { if (it is Inet4Address) 0 else 1 }
+  }
+
   private val client by lazy {
-    HttpClient(CIO) {
+    HttpClient(OkHttp) {
+      engine {
+        config {
+          dns(ipv4FirstDns)
+          connectTimeout(4, TimeUnit.SECONDS)
+          readTimeout(6, TimeUnit.SECONDS)
+          writeTimeout(5, TimeUnit.SECONDS)
+        }
+      }
+
       install(ContentNegotiation) {
         json(
           Json {
@@ -92,17 +109,20 @@ object LrcLib {
       if (results.isNotEmpty()) return results
     }
 
-    // Strategy 2: Search with cleaned title only (artist might be different)
+    // Strategy 2: Combined keyword search before title-only search so artist differences still rank
+    val combinedQuery = listOf(primaryArtist, cleanedTitle).filter { it.isNotBlank() }.joinToString(" ")
+    if (combinedQuery.isNotBlank()) {
+      results =
+        queryLyricsWithParams(query = combinedQuery).filter {
+          it.syncedLyrics != null || it.plainLyrics != null
+        }
+
+      if (results.isNotEmpty()) return results
+    }
+
+    // Strategy 3: Search with cleaned title only (artist might be formatted differently)
     results =
       queryLyricsWithParams(trackName = cleanedTitle).filter {
-        it.syncedLyrics != null || it.plainLyrics != null
-      }
-
-    if (results.isNotEmpty()) return results
-
-    // Strategy 3: Use q parameter with combined search
-    results =
-      queryLyricsWithParams(query = "$cleanedArtist $cleanedTitle").filter {
         it.syncedLyrics != null || it.plainLyrics != null
       }
 
@@ -127,6 +147,41 @@ object LrcLib {
     return results
   }
 
+  private val LRC_TIMESTAMP_REGEX = Regex("""\[\d{1,2}:\d{2}(?:\.\d{1,3})?\]\s*""")
+
+  internal fun selectBestLyrics(
+    tracks: List<Track>,
+    duration: Int,
+    cleanedTitle: String,
+    cleanedArtist: String,
+  ): String? {
+    if (tracks.isEmpty()) return null
+    if (duration == -1) {
+      return tracks
+        .bestMatchingFor(-1, cleanedTitle, cleanedArtist)
+        ?.let { track -> track.syncedLyrics ?: track.plainLyrics }
+    }
+
+    val strictMatch =
+      tracks
+        .bestMatchingForRelaxed(duration)
+        ?.let { track -> track.syncedLyrics ?: track.plainLyrics }
+    if (strictMatch != null) return strictMatch
+
+    // Fallback для Slowed / Speed Up / Reverb и версий с другим интро:
+    // при большом расхождении длительности отдаём текст без таймкодов, чтобы не было рассинхрона.
+    val metadataMatch = tracks.bestMatchingFor(-1, cleanedTitle, cleanedArtist) ?: return null
+    val durationDiff = abs(metadataMatch.duration.toInt() - duration)
+    if (durationDiff <= 10) {
+      return metadataMatch.syncedLyrics ?: metadataMatch.plainLyrics
+    }
+    return metadataMatch.plainLyrics?.takeIf { it.isNotBlank() }
+      ?: metadataMatch.syncedLyrics
+        ?.lines()
+        ?.joinToString("\n") { line -> line.replace(LRC_TIMESTAMP_REGEX, "").trimEnd() }
+        ?.takeIf { it.isNotBlank() }
+  }
+
   suspend fun getLyrics(
     title: String,
     artist: String,
@@ -137,25 +192,9 @@ object LrcLib {
       com.music.echo.metadata.cleaner.MetadataCleaner.clean(title, artist).toSearchQuery()
     val tracks = queryLyrics(artist, title, album)
 
-    val res =
-      when {
-        duration == -1 -> {
-          tracks
-            .bestMatchingFor(duration, cleanedTitle, cleanedArtist)
-            ?.let { track -> track.syncedLyrics ?: track.plainLyrics }
-            ?.let(LrcLib::Lyrics)
-        }
-        else -> {
-          // Try with relaxed duration matching (±5 seconds instead of ±2)
-          tracks
-            .bestMatchingForRelaxed(duration)
-            ?.let { track -> track.syncedLyrics ?: track.plainLyrics }
-            ?.let(LrcLib::Lyrics)
-        }
-      }
-
-    if (res != null) {
-      return@runCatching res.text
+    val text = selectBestLyrics(tracks, duration, cleanedTitle, cleanedArtist)
+    if (text != null) {
+      return@runCatching LrcLib.Lyrics(text).text
     } else {
       throw IllegalStateException("Lyrics unavailable")
     }

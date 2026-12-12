@@ -11,6 +11,7 @@ object PaxSenixLyricsProvider : LyricsProvider {
   private const val TAG = "PaxSenixProvider"
 
   override val name = "Paxsenix"
+  override val handlesMetadataCleaning = true
 
   override fun isEnabled(context: Context): Boolean {
 

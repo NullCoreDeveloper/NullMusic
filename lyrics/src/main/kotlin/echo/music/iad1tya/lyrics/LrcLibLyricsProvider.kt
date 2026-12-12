@@ -8,6 +8,7 @@ import echo.music.iad1tya.utils.get
 
 object LrcLibLyricsProvider : LyricsProvider {
   override val name = "LrcLib"
+  override val handlesMetadataCleaning = true
 
   override fun isEnabled(context: Context): Boolean = context.dataStore[EnableLrcLibKey] ?: true
 

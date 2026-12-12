@@ -1278,6 +1278,15 @@ object LyricsUtils {
 
   private val autoParser by lazy { AutoParser() }
 
+  private val HONEYPOT_MARKERS =
+    listOf("wob gopini den", "tefe woxica fero", "gogoh vudob wiya")
+
+  fun isHoneypotLyrics(lyrics: String?): Boolean {
+    if (lyrics.isNullOrBlank()) return false
+    val lower = lyrics.lowercase()
+    return HONEYPOT_MARKERS.any { lower.contains(it) }
+  }
+
   fun hasSyncedLyrics(lyrics: String): Boolean = parseLyrics(lyrics).any { it.time > 0L }
 
   fun parseLyrics(lyrics: String): List<LyricsEntry> {

@@ -4,6 +4,8 @@ import android.content.Context
 
 interface LyricsProvider {
   val name: String
+  val handlesMetadataCleaning: Boolean
+    get() = false
 
   fun isEnabled(context: Context): Boolean
 
@@ -14,6 +16,15 @@ interface LyricsProvider {
     duration: Int,
     album: String? = null,
   ): Result<String>
+
+  suspend fun getLyrics(
+    context: Context,
+    id: String,
+    title: String,
+    artist: String,
+    duration: Int,
+    album: String? = null,
+  ): Result<String> = getLyrics(id, title, artist, duration, album)
 
   suspend fun getAllLyrics(
     id: String,

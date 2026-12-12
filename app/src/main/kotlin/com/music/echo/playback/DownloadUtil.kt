@@ -199,8 +199,13 @@ constructor(
 
               for (provider in providers) {
                 if (!provider.isEnabled(context)) continue
-                val res = provider.getLyrics(mediaId, title, artist, duration, null).getOrNull()
-                if (res != null && res != LyricsEntity.LYRICS_NOT_FOUND && res.isNotBlank()) {
+                val res = provider.getLyrics(context, mediaId, title, artist, duration, null).getOrNull()
+                if (
+                  res != null &&
+                    res != LyricsEntity.LYRICS_NOT_FOUND &&
+                    res.isNotBlank() &&
+                    !LyricsUtils.isHoneypotLyrics(res)
+                ) {
                   foundLyrics = res
                   foundProvider = provider.name
                   if (LyricsUtils.hasSyncedLyrics(res)) {

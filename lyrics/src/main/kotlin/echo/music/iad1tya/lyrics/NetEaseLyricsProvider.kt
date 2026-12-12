@@ -11,6 +11,7 @@ import org.json.JSONObject
 
 object NetEaseLyricsProvider : LyricsProvider {
   override val name = "NetEase"
+  override val handlesMetadataCleaning = true
 
   private val HEADERS =
     mapOf(

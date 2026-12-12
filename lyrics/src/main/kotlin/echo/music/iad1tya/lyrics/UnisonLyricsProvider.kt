@@ -8,6 +8,7 @@ import echo.music.iad1tya.utils.get
 
 object UnisonLyricsProvider : LyricsProvider {
   override val name: String = "Unison"
+  override val handlesMetadataCleaning = true
 
   override fun isEnabled(context: Context): Boolean =
     context.dataStore[UnisonLyricsEnabledKey] ?: true

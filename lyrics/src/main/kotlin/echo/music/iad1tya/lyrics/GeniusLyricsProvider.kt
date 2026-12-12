@@ -11,6 +11,7 @@ import org.json.JSONObject
 
 object GeniusLyricsProvider : LyricsProvider {
   override val name = "Genius"
+  override val handlesMetadataCleaning = true
 
   private val HEADERS =
     mapOf(

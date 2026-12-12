@@ -5,6 +5,7 @@ import com.music.innertube.YouTube
 
 object YouTubeSubtitleLyricsProvider : LyricsProvider {
   override val name = "YouTube Subtitle"
+  override val handlesMetadataCleaning = true
 
   override fun isEnabled(context: Context) = true
 

@@ -6,6 +6,7 @@ import com.music.innertube.models.WatchEndpoint
 
 object YouTubeLyricsProvider : LyricsProvider {
   override val name = "YouTube Music"
+  override val handlesMetadataCleaning = true
 
   override fun isEnabled(context: Context) = true
 

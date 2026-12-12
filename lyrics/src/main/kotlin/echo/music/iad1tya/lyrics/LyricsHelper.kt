@@ -99,7 +99,10 @@ constructor(
       providers.forEach { provider ->
         launch {
           val lyrics = fetchLyricsFromProvider(provider, mediaMetadata)
-          val usable = lyrics?.takeIf { it != LYRICS_NOT_FOUND && it.isNotBlank() }
+          val usable =
+            lyrics?.takeIf {
+              it != LYRICS_NOT_FOUND && it.isNotBlank() && !LyricsUtils.isHoneypotLyrics(it)
+            }
           if (usable == null) {
             outcomes[provider.name] = ProviderOutcome.FAILED
           } else {
@@ -141,6 +144,7 @@ constructor(
         val primaryAttempt =
           provider
             .getLyrics(
+              context,
               mediaMetadata.id,
               mediaMetadata.title,
               rawArtists,
@@ -152,10 +156,16 @@ constructor(
               reportException(it)
               null
             }
-            ?.takeIf { it != LYRICS_NOT_FOUND && it.isNotBlank() }
+            ?.takeIf {
+              it != LYRICS_NOT_FOUND && it.isNotBlank() && !LyricsUtils.isHoneypotLyrics(it)
+            }
 
         if (primaryAttempt != null) {
           return@withTimeoutOrNull primaryAttempt
+        }
+
+        if (provider.handlesMetadataCleaning) {
+          return@withTimeoutOrNull null
         }
 
         val cleaned = MetadataCleaner.clean(mediaMetadata.title, rawArtists)
@@ -172,6 +182,7 @@ constructor(
 
         provider
           .getLyrics(
+            context,
             mediaMetadata.id,
             cleanedTitle,
             cleanedArtist.ifBlank { rawArtists },
@@ -183,7 +194,9 @@ constructor(
             reportException(it)
             null
           }
-          ?.takeIf { it != LYRICS_NOT_FOUND && it.isNotBlank() }
+          ?.takeIf {
+            it != LYRICS_NOT_FOUND && it.isNotBlank() && !LyricsUtils.isHoneypotLyrics(it)
+          }
       } catch (e: CancellationException) {
         throw e
       } catch (e: Exception) {
@@ -252,7 +265,7 @@ constructor(
 
   companion object {
     private const val MAX_CACHE_SIZE = 20
-    private const val PROVIDER_TIMEOUT_MS = 5_000L
+    private const val PROVIDER_TIMEOUT_MS = 9_000L
   }
 }
 
